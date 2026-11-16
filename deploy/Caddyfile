@@ -1,0 +1,4 @@
+{$PUREBOARD_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy pureboard:8080
+}

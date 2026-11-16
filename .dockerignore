@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+secrets
+data
+.local
+bin
+docs
+scripts
+web/node_modules
+internal/web/dist
+coverage.out
+*.test
+.DS_Store

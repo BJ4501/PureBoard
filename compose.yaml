@@ -1,0 +1,36 @@
+services:
+  pureboard:
+    image: pureboard:local
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PUREBOARD_BIND_ADDRESS:-0.0.0.0}:${PUREBOARD_PORT:-8080}:8080"
+    environment:
+      PUREBOARD_ADDR: ":8080"
+      PUREBOARD_DATA_DIR: /data
+      PUREBOARD_PASSWORD: "${PUREBOARD_PASSWORD:-}"
+      PUREBOARD_RETENTION_DAYS: "${PUREBOARD_RETENTION_DAYS:-7}"
+      PUREBOARD_MAX_FILE_BYTES: "${PUREBOARD_MAX_FILE_BYTES:-1073741824}"
+      PUREBOARD_MAX_TOTAL_BYTES: "${PUREBOARD_MAX_TOTAL_BYTES:-10737418240}"
+      PUREBOARD_SESSION_TTL: "${PUREBOARD_SESSION_TTL:-168h}"
+      PUREBOARD_CLEANUP_INTERVAL: "${PUREBOARD_CLEANUP_INTERVAL:-1h}"
+      PUREBOARD_SECURE_COOKIE: "${PUREBOARD_SECURE_COOKIE:-false}"
+      PUREBOARD_PUBLIC_URL: "${PUREBOARD_PUBLIC_URL:-}"
+    volumes:
+      - pureboard-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 35s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pureboard-data:

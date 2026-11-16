@@ -1,0 +1,30 @@
+# Optional public HTTPS entry point. Requires Docker Compose >= 2.24.4.
+# docker compose -f compose.yaml -f compose.https.yaml up -d --build
+services:
+  pureboard:
+    ports: !reset []
+    environment:
+      PUREBOARD_SECURE_COOKIE: "true"
+      PUREBOARD_PUBLIC_URL: "https://${PUREBOARD_DOMAIN:?Set PUREBOARD_DOMAIN in .env}"
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PUREBOARD_DOMAIN: "${PUREBOARD_DOMAIN:?Set PUREBOARD_DOMAIN in .env}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      pureboard:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  caddy-data:
+  caddy-config:

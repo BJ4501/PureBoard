@@ -12,3 +12,4 @@ coverage.out
 *.test
 .DS_Store
 .local/
+backups/
