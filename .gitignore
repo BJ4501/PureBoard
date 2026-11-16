@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+data/
+secrets/
+node_modules/
+web/node_modules/
+internal/web/dist/*
+!internal/web/dist/.gitkeep
+bin/
+coverage.out
+*.test
+.DS_Store
+.local/
