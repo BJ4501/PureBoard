@@ -1,4 +1,4 @@
-.PHONY: build frontend test test-race clean
+.PHONY: build frontend test test-race test-integration clean
 
 web/node_modules/.package-lock.json: web/package.json web/package-lock.json
 	cd web && npm ci
@@ -16,6 +16,9 @@ test: web/node_modules/.package-lock.json
 
 test-race:
 	go test -race ./...
+
+test-integration: build
+	python3 scripts/lifecycle.py --binary bin/pureboard
 
 clean:
 	rm -rf bin internal/web/dist/assets internal/web/dist/index.html

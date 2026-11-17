@@ -9,7 +9,7 @@
 - 搜索、类型筛选、排序、网格/列表视图与手机布局。
 - 默认单文件 1 GiB、总容量 10 GiB，均可配置。
 - 默认闲置 7 天自动清理；文本、图片和文件均可单独设为永久保留。
-- 每 5 秒更新可见页面的列表，切回页面立即刷新。
+- 每 5 秒更新可见页面的列表，切回页面立即刷新；未变化时使用 ETag 减少传输，长文本按需加载。
 - 一个应用容器，前端资源嵌入 Go 程序；无需单独部署数据库或 Node.js 服务。
 
 ## Docker Compose 部署
@@ -18,6 +18,7 @@
 
 ```sh
 cp .env.example .env
+chmod 600 .env
 # 编辑 .env，设置 PUREBOARD_PASSWORD，使用 12–72 字节的独立密码。
 docker compose up -d --build
 docker compose ps
@@ -79,7 +80,7 @@ docker compose -f compose.yaml -f compose.https.yaml up -d --build
 
 ## 本地开发
 
-需要 Go 1.26+、Node.js 22+ 和 npm。
+需要 Go 1.26.11+、Node.js 22+ 和 npm。后端本地开发支持 Linux/macOS，Windows 可使用 Docker 或 WSL。
 
 ```sh
 cd web
@@ -96,7 +97,10 @@ go run ./cmd/pureboard
 make build      # 前端构建并嵌入，输出 bin/pureboard
 make test       # TypeScript 检查和 Go 测试
 make test-race  # 后端并发检测
+make test-integration # 启动临时实例，验证 HTTP、定时清理、重启和配额（需 Python 3.10+）
 ```
+
+集成检查使用临时密码、临时目录及本机随机端口，完成后停止服务并清理数据。若单独运行 `scripts/smoke.py`，请按其 `--help` 指定测试服务；它只删除自己创建的 SMOKE 条目，不修改全局设置。最新验收范围见 [docs/VALIDATION.md](docs/VALIDATION.md)。
 
 `docs/ui-preview.html` 是早期的独立 UI 样稿，内含示例数据；运行中的应用只展示服务器上的真实内容。
 

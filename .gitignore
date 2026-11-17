@@ -13,3 +13,5 @@ coverage.out
 .DS_Store
 .local/
 backups/
+__pycache__/
+*.pyc
