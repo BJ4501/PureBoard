@@ -11,9 +11,10 @@ Single shared space. All `/api/*` except login and session require an authentica
 
 ## Items
 
-Item: `{id,type,name,text?,size,mime_type,created_at,last_used_at,pinned,expires_at}`. `type` is `text`, `image`, or `file`. `expires_at` is null for pinned items or when retention is disabled. File URLs are relative `/api/items/{id}/preview` and `/api/items/{id}/download`.
+Item: `{id,type,name,text?,text_truncated?,size,mime_type,created_at,last_used_at,pinned,expires_at}`. `type` is `text`, `image`, or `file`. `expires_at` is null for pinned items or when retention is disabled. File URLs are relative `/api/items/{id}/preview` and `/api/items/{id}/download`.
 
-- `GET /api/items?type=all|text|image|file|pinned&q=&sort=newest|oldest|name|size&limit=60&offset=0`: `{items,total,counts:{all,text,image,file,pinned},used_bytes,max_total_bytes,max_file_bytes}`. Counts and storage are space-wide; total reflects the query. Stable ETag supports If-None-Match → 304; the frontend caches only in memory. List/thumbnail requests never extend retention.
+- `GET /api/items?type=all|text|image|file|pinned&q=&sort=newest|oldest|name|size&limit=60&offset=0`: `{items,total,counts:{all,text,image,file,pinned},used_bytes,max_total_bytes,max_file_bytes}`. Counts and storage are space-wide; total reflects the query. Stable ETag supports If-None-Match → 304; the frontend caches only in memory. List/thumbnail requests never extend retention. Text in list responses is limited to 280 Unicode characters; text_truncated=true signals that the full content must be loaded before copy or detailed viewing.
+- `GET /api/items/{id}`: full item including complete text, authenticated, without refreshing last use.
 - `POST /api/texts`: JSON `{text,name?,pinned?:boolean}` → item (201). Text max 1 MiB, optional name max 255 Unicode characters. Default title derives from first nonempty line.
 - `POST /api/files?pinned=true|false`: multipart form containing one `file` field → item (201). Stream to temporary storage, validate size/quota, publish only after successful completion. Multiple file selection uses separate requests and upload progress.
 - `PATCH /api/items/{id}`: JSON `{pinned:boolean}` → updated item. Unpin starts a new retention period from now.
