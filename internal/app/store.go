@@ -110,6 +110,14 @@ func OpenStore(c Config) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS login_attempts (
+		ip TEXT PRIMARY KEY,
+		failures INTEGER NOT NULL CHECK(failures BETWEEN 1 AND 15),
+		blocked_until INTEGER NOT NULL DEFAULT 0
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	s := &Store{db: db, lock: lock, dir: c.DataDir, maxTotal: c.MaxTotalBytes, active: map[string]int{}, uploads: map[string]bool{}, now: func() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }}
 	if err = db.QueryRow("SELECT retention FROM settings WHERE id=1").Scan(&s.retention); err != nil {
 		db.Close()

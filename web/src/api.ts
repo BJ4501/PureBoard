@@ -1,5 +1,5 @@
 export class APIError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public retryAfter = 0, public blockedUntil = '') { super(message); }
 }
 
 let csrfToken = '';
@@ -29,7 +29,10 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       404: '内容已被删除或清理，请刷新列表。', 413: '文件或文本超过大小限制。',
       429: '操作过于频繁，请稍后重试。', 507: '服务器空间不足，请清理内容后重试。',
     };
-    throw new APIError(body?.error || defaults[response.status] || '操作失败，请稍后重试。', response.status);
+    const retryAfter = Number(body?.retry_after ?? response.headers.get('Retry-After') ?? 0);
+    throw new APIError(body?.error || defaults[response.status] || '操作失败，请稍后重试。', response.status,
+      Number.isSafeInteger(retryAfter) && retryAfter > 0 ? retryAfter : 0,
+      typeof body?.blocked_until === 'string' ? body.blocked_until : '');
   }
   if (response.status === 204) return undefined as T;
   const data = await response.json();

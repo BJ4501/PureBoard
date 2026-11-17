@@ -46,16 +46,34 @@ function Modal({ title, onClose, children, wide = false, closeButton = true }: {
   </dialog>;
 }
 
-function Login({ onLogin, initialError }: { onLogin: (session: Session) => void; initialError: string }) {
+function Login({ onLogin, initialError, initialRetryAfter = 0, initialBlockedUntil = '' }: { onLogin: (session: Session) => void; initialError: string; initialRetryAfter?: number; initialBlockedUntil?: string }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState(initialError);
   const [pending, setPending] = useState(false);
+  const [clock, setClock] = useState(Date.now());
+  const [retryUntil, setRetryUntil] = useState(initialRetryAfter ? Date.now() + initialRetryAfter * 1000 : 0);
+  const [blockedUntil, setBlockedUntil] = useState(initialBlockedUntil);
+  const remaining = Math.max(0, Math.ceil((retryUntil - clock) / 1000));
+  const retryLabel = remaining >= 86400 ? `${Math.ceil(remaining / 86400)} 天后重试` : remaining >= 3600 ? `${Math.ceil(remaining / 3600)} 小时后重试` : remaining >= 60 ? `${Math.ceil(remaining / 60)} 分钟后重试` : `${remaining} 秒后重试`;
+  useEffect(() => {
+    if (!retryUntil) return;
+    const timer = setInterval(() => {
+      const now = Date.now(); setClock(now);
+      if (now >= retryUntil) { setRetryUntil(0); setBlockedUntil(''); setError(''); }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [retryUntil]);
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!password || pending) return;
+    if (!password || pending || remaining > 0) return;
     setPending(true); setError('');
     try { const session = await api<Session>('/login', { method: 'POST', body: JSON.stringify({ password }) }); setPassword(''); onLogin(session); }
-    catch (error) { setError(messageOf(error)); }
+    catch (error) {
+      setError(messageOf(error));
+      if (error instanceof APIError && error.retryAfter > 0) {
+        const now = Date.now(); setClock(now); setRetryUntil(now + error.retryAfter * 1000); setBlockedUntil(error.blockedUntil);
+      }
+    }
     finally { setPending(false); }
   }
   return <main class="login-page">
@@ -66,7 +84,8 @@ function Login({ onLogin, initialError }: { onLogin: (session: Session) => void;
         <label class="form-label" for="password">共享密码</label>
         <input id="password" type="password" class="form-input" value={password} onInput={e => setPassword(e.currentTarget.value)} autoComplete="current-password" required autoFocus disabled={pending}/>
         {error && <p class="form-error" role="alert">{error}</p>}
-        <button class="button primary login-submit" disabled={pending || !password}>{pending ? <><span class="spinner"/>登录中…</> : '登录'}</button>
+        {remaining > 0 && <p class="form-help">可重试时间：<time dateTime={blockedUntil || new Date(retryUntil).toISOString()}>{new Date(blockedUntil || retryUntil).toLocaleString('zh-CN')}</time></p>}
+        <button class="button primary login-submit" disabled={pending || !password || remaining > 0}>{pending ? <><span class="spinner"/>登录中…</> : remaining > 0 ? retryLabel : '登录'}</button>
       </form>
     </section>
   </main>;
@@ -482,7 +501,7 @@ function App() {
   const check = useCallback(async () => { setCheckError(''); try { acceptSession(await api<Session>('/session')); } catch (error) { setCheckError(messageOf(error)); } }, [acceptSession]);
   useEffect(() => { void check(); }, [check]);
   if (!session) return <main class="app-loading"><div class="brand"><Brand/></div>{checkError ? <><p role="alert">{checkError}</p><button class="button primary" onClick={check}>重新连接</button></> : <p role="status"><span class="spinner"/>正在连接…</p>}</main>;
-  return session.authenticated ? <Workspace onUnauthorized={unauthorize}/> : <Login onLogin={acceptSession} initialError={error}/>;
+  return session.authenticated ? <Workspace onUnauthorized={unauthorize}/> : <Login onLogin={acceptSession} initialError={session.error || error} initialRetryAfter={session.retry_after} initialBlockedUntil={session.blocked_until}/>;
 }
 
 render(<App/>, document.getElementById('app')!);

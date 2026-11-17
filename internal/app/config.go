@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -17,6 +18,7 @@ type Config struct {
 	MaxFileBytes, MaxTotalBytes        int64
 	SessionTTL, CleanupInterval        time.Duration
 	SecureCookie                       bool
+	TrustedProxies                     []netip.Prefix
 }
 
 func LoadConfig() (Config, error) {
@@ -68,10 +70,36 @@ func LoadConfig() (Config, error) {
 		}
 		c.SecureCookie = b
 	}
+	if value := strings.TrimSpace(os.Getenv("PUREBOARD_TRUSTED_PROXIES")); value != "" {
+		for _, value := range strings.Split(value, ",") {
+			value = strings.TrimSpace(value)
+			prefix, err := netip.ParsePrefix(value)
+			if err != nil {
+				addr, addrErr := netip.ParseAddr(value)
+				if addrErr != nil || addr.Zone() != "" {
+					return c, errors.New("PUREBOARD_TRUSTED_PROXIES must contain comma-separated IP addresses or CIDRs")
+				}
+				addr = addr.Unmap()
+				prefix = netip.PrefixFrom(addr, addr.BitLen())
+			}
+			if prefix.Addr().Is4In6() {
+				if prefix.Bits() < 96 {
+					return c, errors.New("IPv4-mapped trusted proxy prefixes must be at least /96")
+				}
+				prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+			}
+			c.TrustedProxies = append(c.TrustedProxies, prefix.Masked())
+		}
+	}
 	return c, c.Validate()
 }
 
 func (c Config) Validate() error {
+	for _, prefix := range c.TrustedProxies {
+		if !prefix.IsValid() || prefix.Addr().Is4In6() {
+			return errors.New("trusted proxies must be valid, normalized IP prefixes")
+		}
+	}
 	if len(c.Password) < 12 || len(c.Password) > 72 {
 		return errors.New("shared password must contain 12–72 UTF-8 bytes")
 	}

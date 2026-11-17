@@ -4,8 +4,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"net"
+	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -31,6 +32,8 @@ type auth struct {
 	ttl      time.Duration
 	secure   bool
 	origin   string
+	trusted  []netip.Prefix
+	now      func() time.Time
 }
 
 const cookieName = "pureboard_session"
@@ -40,7 +43,7 @@ func newAuth(c Config) (*auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &auth{hash: hash, sessions: map[string]session{}, attempts: map[string]attempt{}, ttl: c.SessionTTL, secure: c.SecureCookie, origin: strings.TrimRight(c.PublicURL, "/")}, nil
+	return &auth{hash: hash, sessions: map[string]session{}, attempts: map[string]attempt{}, ttl: c.SessionTTL, secure: c.SecureCookie, origin: strings.TrimRight(c.PublicURL, "/"), trusted: c.TrustedProxies, now: func() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }}, nil
 }
 func tokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -55,7 +58,7 @@ func (a *auth) lookup(r *http.Request) (session, bool) {
 	defer a.mu.Unlock()
 	key := tokenHash(cookie.Value)
 	s, ok := a.sessions[key]
-	if ok && !s.expires.After(time.Now()) {
+	if ok && !s.expires.After(a.now()) {
 		delete(a.sessions, key)
 		return session{}, false
 	}
@@ -67,7 +70,7 @@ func (a *auth) cookie(w http.ResponseWriter, token string, expiry time.Time, max
 func (a *auth) start(w http.ResponseWriter, r *http.Request) session {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
+	now := a.now()
 	for key, s := range a.sessions {
 		if !s.expires.After(now) {
 			delete(a.sessions, key)
@@ -124,21 +127,70 @@ func (a *auth) csrfOK(r *http.Request, s session) bool {
 	provided := r.Header.Get("X-CSRF-Token")
 	return a.validOrigin(r) && len(provided) == len(s.csrf) && subtle.ConstantTimeCompare([]byte(provided), []byte(s.csrf)) == 1
 }
-func (a *auth) allowLogin(r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+func parseClientAddr(value string) (netip.Addr, error) {
+	addr, err := netip.ParseAddr(value)
 	if err != nil {
-		host = r.RemoteAddr
+		addrPort, portErr := netip.ParseAddrPort(value)
+		if portErr != nil {
+			return netip.Addr{}, errors.New("invalid client IP")
+		}
+		addr = addrPort.Addr()
 	}
+	return addr.WithZone("").Unmap(), nil
+}
+
+func (a *auth) trusts(addr netip.Addr) bool {
+	for _, prefix := range a.trusted {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *auth) clientIP(r *http.Request) (string, error) {
+	addr, err := parseClientAddr(r.RemoteAddr)
+	if err != nil {
+		return "", err
+	}
+	if !a.trusts(addr) {
+		return addr.String(), nil
+	}
+	header := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	if header == "" {
+		return addr.String(), nil
+	}
+	if len(header) > 4096 {
+		return "", errors.New("forwarded client IP chain is too long")
+	}
+	chain := strings.Split(header, ",")
+	if len(chain) > 32 {
+		return "", errors.New("too many forwarded client IPs")
+	}
+	// Only walk through explicitly trusted peers, from the server outward.
+	// Any attacker-supplied values left of the first untrusted hop are ignored.
+	for i := len(chain) - 1; i >= 0 && a.trusts(addr); i-- {
+		addr, err = parseClientAddr(strings.TrimSpace(chain[i]))
+		if err != nil {
+			return "", err
+		}
+	}
+	return addr.String(), nil
+}
+
+// A separate short request-rate limit bounds expensive password checks. It
+// includes successful and malformed requests, unlike the durable failure count.
+func (a *auth) allowLogin(ip string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
+	now := a.now()
 	if now.Sub(a.global.start) >= time.Minute {
 		a.global = attempt{start: now}
 	}
 	if a.global.count >= 60 {
 		return false
 	}
-	entry := a.attempts[host]
+	entry := a.attempts[ip]
 	if now.Sub(entry.start) >= time.Minute {
 		entry = attempt{start: now}
 	}
@@ -157,13 +209,13 @@ func (a *auth) allowLogin(r *http.Request) bool {
 	}
 	entry.count++
 	a.global.count++
-	a.attempts[host] = entry
+	a.attempts[ip] = entry
 	return true
 }
 func (a *auth) clean() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
+	now := a.now()
 	for key, s := range a.sessions {
 		if !s.expires.After(now) {
 			delete(a.sessions, key)

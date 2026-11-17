@@ -26,7 +26,13 @@ export interface Listing {
 }
 
 export interface Settings { retention_days: number }
-export interface Session { authenticated: boolean; csrf_token?: string }
+export interface Session {
+  authenticated: boolean;
+  csrf_token?: string;
+  error?: string;
+  retry_after?: number;
+  blocked_until?: string;
+}
 export interface UploadTask {
   id: string;
   file: File;

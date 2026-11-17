@@ -6,6 +6,10 @@ services:
     environment:
       PUREBOARD_SECURE_COOKIE: "true"
       PUREBOARD_PUBLIC_URL: "https://${PUREBOARD_DOMAIN:?Set PUREBOARD_DOMAIN in .env}"
+      PUREBOARD_TRUSTED_PROXIES: "${PUREBOARD_CADDY_IP:-172.30.87.2}"
+    networks:
+      proxy:
+        ipv4_address: "${PUREBOARD_APP_IP:-172.30.87.3}"
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -24,6 +28,15 @@ services:
         condition: service_healthy
     security_opt:
       - no-new-privileges:true
+    networks:
+      proxy:
+        ipv4_address: "${PUREBOARD_CADDY_IP:-172.30.87.2}"
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: "${PUREBOARD_PROXY_SUBNET:-172.30.87.0/24}"
 
 volumes:
   caddy-data:

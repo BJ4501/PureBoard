@@ -129,6 +129,16 @@ func (s *Server) protect(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, 401, "请先输入访问密码")
 			return
 		}
+		if r.URL.Path != "/api/logout" {
+			_, entry, ok := s.readLoginAttempt(w, r)
+			if !ok {
+				return
+			}
+			if entry.banned(s.auth.now()) {
+				s.writeLoginBlock(w, entry)
+				return
+			}
+		}
 		if r.Method != "GET" && r.Method != "HEAD" && !s.auth.csrfOK(r, session) {
 			writeError(w, 403, "请求验证失败，请刷新页面后重试")
 			return
@@ -196,9 +206,19 @@ func (s *Server) decodeJSON(w http.ResponseWriter, r *http.Request, dst any, max
 	return true
 }
 func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
-	session, ok := s.auth.lookup(r)
+	_, entry, ok := s.readLoginAttempt(w, r)
 	if !ok {
-		writeJSON(w, 200, map[string]any{"authenticated": false})
+		return
+	}
+	session, ok := s.auth.lookup(r)
+	if !ok || entry.banned(s.auth.now()) {
+		payload := map[string]any{"authenticated": false}
+		if entry.blocked(s.auth.now()) {
+			for key, value := range s.loginBlockPayload(entry) {
+				payload[key] = value
+			}
+		}
+		writeJSON(w, 200, payload)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"authenticated": true, "csrf_token": session.csrf})
@@ -208,9 +228,17 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "请求来源无效")
 		return
 	}
-	if !s.auth.allowLogin(r) {
+	ip, entry, ok := s.readLoginAttempt(w, r)
+	if !ok {
+		return
+	}
+	if entry.blocked(s.auth.now()) {
+		s.writeLoginBlock(w, entry)
+		return
+	}
+	if !s.auth.allowLogin(ip) {
 		w.Header().Set("Retry-After", "60")
-		writeError(w, 429, "尝试次数过多，请一分钟后重试")
+		writeError(w, 429, "登录请求过于频繁，请一分钟后重试")
 		return
 	}
 	var input struct {
@@ -219,12 +247,54 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeJSON(w, r, &input, 4096) {
 		return
 	}
-	if len(input.Password) > 72 || bcrypt.CompareHashAndPassword(s.auth.hash, []byte(input.Password)) != nil {
+	correct := len(input.Password) <= 72 && bcrypt.CompareHashAndPassword(s.auth.hash, []byte(input.Password)) == nil
+	entry, err := s.Store.RecordLoginResult(ip, correct, s.auth.now())
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	if entry.blocked(s.auth.now()) {
+		s.writeLoginBlock(w, entry)
+		return
+	}
+	if !correct {
 		writeError(w, 401, "访问密码不正确")
 		return
 	}
 	session := s.auth.start(w, r)
 	writeJSON(w, 200, map[string]any{"authenticated": true, "csrf_token": session.csrf})
+}
+
+func (s *Server) readLoginAttempt(w http.ResponseWriter, r *http.Request) (string, loginAttempt, bool) {
+	ip, err := s.auth.clientIP(r)
+	if err != nil {
+		writeError(w, 400, "无法识别客户端 IP")
+		return "", loginAttempt{}, false
+	}
+	entry, err := s.Store.LoginAttempt(ip)
+	if err != nil {
+		s.error(w, err)
+		return "", loginAttempt{}, false
+	}
+	return ip, entry, true
+}
+
+func (s *Server) loginBlockPayload(entry loginAttempt) map[string]any {
+	message := "密码连续输错已达 5 次，当前 IP 冷却 3 分钟。"
+	if entry.Failures >= 15 {
+		message = "密码连续输错已达 15 次，当前 IP 已封禁 30 天。"
+	} else if entry.Failures >= 10 {
+		message = "密码连续输错已达 10 次，当前 IP 已封禁 48 小时。"
+	}
+	remaining := entry.BlockedUntil.Sub(s.auth.now())
+	seconds := max(1, int((remaining+time.Second-1)/time.Second))
+	return map[string]any{"error": message, "retry_after": seconds, "blocked_until": entry.BlockedUntil, "failed_attempts": entry.Failures}
+}
+
+func (s *Server) writeLoginBlock(w http.ResponseWriter, entry loginAttempt) {
+	payload := s.loginBlockPayload(entry)
+	w.Header().Set("Retry-After", strconv.Itoa(payload["retry_after"].(int)))
+	writeJSON(w, http.StatusTooManyRequests, payload)
 }
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
