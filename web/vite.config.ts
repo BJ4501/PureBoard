@@ -4,14 +4,17 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export default defineConfig({
-  plugins: [tailwindcss(), {
-    name: 'preserve-embed-directory',
-    closeBundle() {
-      const directory = resolve(import.meta.dirname, '../internal/web/dist');
-      mkdirSync(directory, { recursive: true });
-      writeFileSync(resolve(directory, '.gitkeep'), '\n');
+  plugins: [
+    tailwindcss(),
+    {
+      name: 'preserve-embed-directory',
+      closeBundle() {
+        const directory = resolve(import.meta.dirname, '../internal/web/dist');
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(resolve(directory, '.gitkeep'), '\n');
+      },
     },
-  }],
+  ],
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,

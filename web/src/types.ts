@@ -25,7 +25,9 @@ export interface Listing {
   max_file_bytes: number;
 }
 
-export interface Settings { retention_days: number }
+export interface Settings {
+  retention_days: number;
+}
 export interface Session {
   authenticated: boolean;
   csrf_token?: string;

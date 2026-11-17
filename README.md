@@ -115,9 +115,11 @@ go run ./cmd/pureboard
 
 前端开发服务器：在另一个终端执行 `cd web && npm run dev`。开发代理将 `/api` 转发到本地 Go 服务。开发配置详见 `web/vite.config.ts`。
 
+前端使用 Prettier 统一格式，配置位于 `web/.prettierrc.json`，启用语句末尾分号、单引号和 100 字符换行参考宽度。在 `web` 目录运行 `npm run format` 格式化代码，运行 `npm run format:check` 检查格式。依赖目录、构建输出和自动生成的锁文件不参与格式化。
+
 ```sh
 make build      # 前端构建并嵌入，输出 bin/pureboard
-make test       # TypeScript 检查和 Go 测试
+make test       # 前端格式、TypeScript 检查和 Go 测试
 make test-race  # 后端并发检测
 make test-integration # 启动临时实例，验证 HTTP、定时清理、重启和配额（需 Python 3.10+）
 ```

@@ -11,6 +11,7 @@ build: frontend
 	CGO_ENABLED=0 go build -trimpath -o bin/pureboard ./cmd/pureboard
 
 test: web/node_modules/.package-lock.json
+	cd web && npm run format:check
 	cd web && npm run typecheck
 	go test ./...
 
