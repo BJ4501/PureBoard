@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 
 const paths: Record<string, ComponentChildren> = {
-  logo: <><path d="M5 18.5V5.5h7a5 5 0 0 1 0 10H8.5M8.5 9h3.3a1.5 1.5 0 0 1 0 3H8.5" stroke-width="2"/><path d="m16 17 3 3m0-3-3 3" stroke-width="1.5"/></>,
+  logo: <path d="M5 5h9a4 4 0 0 1 0 8H5zM9 11h6a4 4 0 0 1 0 8H9z"/>,
   grid: <><rect x="3.5" y="3.5" width="6" height="6" rx="1.2"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.2"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.2"/><rect x="14.5" y="14.5" width="6" height="6" rx="1.2"/></>,
   text: <path d="M4 5h16M12 5v15M8 20h8M4 5v3m16-3v3"/>,
   image: <><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 7"/></>,
@@ -34,5 +34,5 @@ export function Icon({ name, className = '' }: { name: string; className?: strin
 }
 
 export function Brand() {
-  return <><span class="brand-mark"><Icon name="logo"/></span><span class="brand-word">PureBoard<span class="brand-dot">.</span></span></>;
+  return <><span class="brand-mark"><Icon name="logo"/></span><span class="brand-word">PureBoard</span></>;
 }

@@ -102,7 +102,7 @@ make test-integration # 启动临时实例，验证 HTTP、定时清理、重启
 
 集成检查使用临时密码、临时目录及本机随机端口，完成后停止服务并清理数据。若单独运行 `scripts/smoke.py`，请按其 `--help` 指定测试服务；它只删除自己创建的 SMOKE 条目，不修改全局设置。最新验收范围见 [docs/VALIDATION.md](docs/VALIDATION.md)。
 
-`docs/ui-preview.html` 是早期的独立 UI 样稿，内含示例数据；运行中的应用只展示服务器上的真实内容。
+`docs/ui-preview.html` 是可直接打开的独立 UI 样稿，内含示例数据，展示顶部分类、内容卡片和设置弹窗；运行中的应用只展示服务器上的真实内容。
 
 ## 备份、恢复与更新
 
