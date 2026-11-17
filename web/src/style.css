@@ -47,7 +47,8 @@ select {
 button {
   cursor: pointer;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.42;
 }
@@ -736,6 +737,8 @@ select:focus-visible {
   display: none;
 }
 .modal {
+  /* Restore native dialog centering after Tailwind Preflight resets margins. */
+  margin: auto;
   width: min(480px, calc(100% - 32px));
   max-height: calc(100dvh - 48px);
   padding: 0;

@@ -740,6 +740,7 @@ function Workspace({ onUnauthorized }: { onUnauthorized: (message?: string) => v
     }
   }
   async function openSettings() {
+    if (modalPending) return;
     setModalError('');
     setConfirmShortening(false);
     setModalPending(true);
@@ -1007,7 +1008,7 @@ function Workspace({ onUnauthorized }: { onUnauthorized: (message?: string) => v
               onClick={openSettings}
               aria-label="空间设置"
               title="空间设置"
-              disabled={modalPending}
+              aria-disabled={modalPending}
             >
               <Icon name="settings" />
             </button>
