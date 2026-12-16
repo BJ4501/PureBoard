@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { api, APIError, getCSRF, setCSRF } from './api';
 import { Brand, Icon } from './icons';
 import type { Filter, Item, Listing, Session, Settings, Sort, UploadTask } from './types';
+import { Login, ConnectionStatus, authError } from './login';
 import './style.css';
 
 const PAGE_SIZE = 60;
@@ -99,127 +100,6 @@ function Modal({
       </div>
       <div class="modal-body">{children}</div>
     </dialog>
-  );
-}
-
-function Login({
-  onLogin,
-  initialError,
-  initialRetryAfter = 0,
-  initialBlockedUntil = '',
-}: {
-  onLogin: (session: Session) => void;
-  initialError: string;
-  initialRetryAfter?: number;
-  initialBlockedUntil?: string;
-}) {
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(initialError);
-  const [pending, setPending] = useState(false);
-  const [clock, setClock] = useState(Date.now());
-  const [retryUntil, setRetryUntil] = useState(
-    initialRetryAfter ? Date.now() + initialRetryAfter * 1000 : 0,
-  );
-  const [blockedUntil, setBlockedUntil] = useState(initialBlockedUntil);
-  const remaining = Math.max(0, Math.ceil((retryUntil - clock) / 1000));
-  const retryLabel =
-    remaining >= 86400
-      ? `${Math.ceil(remaining / 86400)} 天后重试`
-      : remaining >= 3600
-        ? `${Math.ceil(remaining / 3600)} 小时后重试`
-        : remaining >= 60
-          ? `${Math.ceil(remaining / 60)} 分钟后重试`
-          : `${remaining} 秒后重试`;
-  useEffect(() => {
-    if (!retryUntil) return;
-    const timer = setInterval(() => {
-      const now = Date.now();
-      setClock(now);
-      if (now >= retryUntil) {
-        setRetryUntil(0);
-        setBlockedUntil('');
-        setError('');
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [retryUntil]);
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
-    if (!password || pending || remaining > 0) return;
-    setPending(true);
-    setError('');
-    try {
-      const session = await api<Session>('/login', {
-        method: 'POST',
-        body: JSON.stringify({ password }),
-      });
-      setPassword('');
-      onLogin(session);
-    } catch (error) {
-      setError(messageOf(error));
-      if (error instanceof APIError && error.retryAfter > 0) {
-        const now = Date.now();
-        setClock(now);
-        setRetryUntil(now + error.retryAfter * 1000);
-        setBlockedUntil(error.blockedUntil);
-      }
-    } finally {
-      setPending(false);
-    }
-  }
-  return (
-    <main class="login-page">
-      <section class="login-panel" aria-labelledby="login-title">
-        <a class="brand login-brand" href="/" aria-label="PureBoard 首页">
-          <Brand />
-        </a>
-        <h1 id="login-title">登录共享空间</h1>
-        <form onSubmit={submit}>
-          <label class="form-label" for="password">
-            共享密码
-          </label>
-          <input
-            id="password"
-            type="password"
-            class="form-input"
-            value={password}
-            onInput={(e) => setPassword(e.currentTarget.value)}
-            autoComplete="current-password"
-            required
-            autoFocus
-            disabled={pending}
-          />
-          {error && (
-            <p class="form-error" role="alert">
-              {error}
-            </p>
-          )}
-          {remaining > 0 && (
-            <p class="form-help">
-              可重试时间：
-              <time dateTime={blockedUntil || new Date(retryUntil).toISOString()}>
-                {new Date(blockedUntil || retryUntil).toLocaleString('zh-CN')}
-              </time>
-            </p>
-          )}
-          <button
-            class="button primary login-submit"
-            disabled={pending || !password || remaining > 0}
-          >
-            {pending ? (
-              <>
-                <span class="spinner" />
-                登录中…
-              </>
-            ) : remaining > 0 ? (
-              retryLabel
-            ) : (
-              '登录'
-            )}
-          </button>
-        </form>
-      </section>
-    </main>
   );
 }
 
@@ -384,7 +264,19 @@ function ItemCard({
   );
 }
 
-function Workspace({ onUnauthorized }: { onUnauthorized: (message?: string) => void }) {
+function Workspace({
+  onUnauthorized,
+  note,
+  setNote,
+  notePinned,
+  setNotePinned,
+}: {
+  onUnauthorized: (message?: string) => void;
+  note: string;
+  setNote: (value: string) => void;
+  notePinned: boolean;
+  setNotePinned: (value: boolean) => void;
+}) {
   const [listing, setListing] = useState<Listing>(emptyListing);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -396,8 +288,6 @@ function Workspace({ onUnauthorized }: { onUnauthorized: (message?: string) => v
   const [offset, setOffset] = useState(0);
   const [listView, setListView] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [note, setNote] = useState('');
-  const [notePinned, setNotePinned] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [uploadPinned, setUploadPinned] = useState(false);
   const [uploads, setUploads] = useState<UploadTask[]>([]);
@@ -544,13 +434,13 @@ function Workspace({ onUnauthorized }: { onUnauthorized: (message?: string) => v
     [],
   );
   useEffect(() => {
-    if (!hasUploads && !note.trim()) return;
+    if (!hasUploads) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [hasUploads, note]);
+  }, [hasUploads]);
 
   function chooseFilter(value: Filter) {
     setFilter(value);
@@ -1524,6 +1414,16 @@ function Workspace({ onUnauthorized }: { onUnauthorized: (message?: string) => v
 }
 
 function App() {
+  // Keep drafts in this tab's memory across session expiry only.
+  const [note, setNote] = useState('');
+  const [notePinned, setNotePinned] = useState(false);
+  useEffect(() => {
+    if (!note.trim()) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [!!note.trim()]);
+
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState('');
   const [checkError, setCheckError] = useState('');
@@ -1535,6 +1435,10 @@ function App() {
   const unauthorize = useCallback((message = '登录已过期，请重新输入共享密码。') => {
     setCSRF('');
     setSession({ authenticated: false });
+    if (!message) {
+      setNote('');
+      setNotePinned(false);
+    }
     setError(message);
   }, []);
   const check = useCallback(async () => {
@@ -1542,42 +1446,23 @@ function App() {
     try {
       acceptSession(await api<Session>('/session'));
     } catch (error) {
-      setCheckError(messageOf(error));
+      setCheckError(authError(error));
     }
   }, [acceptSession]);
   useEffect(() => {
     void check();
   }, [check]);
-  if (!session)
-    return (
-      <main class="app-loading">
-        <div class="brand">
-          <Brand />
-        </div>
-        {checkError ? (
-          <>
-            <p role="alert">{checkError}</p>
-            <button class="button primary" onClick={check}>
-              重新连接
-            </button>
-          </>
-        ) : (
-          <p role="status">
-            <span class="spinner" />
-            正在连接…
-          </p>
-        )}
-      </main>
-    );
+  if (!session) return <ConnectionStatus error={checkError} onRetry={check} />;
   return session.authenticated ? (
-    <Workspace onUnauthorized={unauthorize} />
-  ) : (
-    <Login
-      onLogin={acceptSession}
-      initialError={session.error || error}
-      initialRetryAfter={session.retry_after}
-      initialBlockedUntil={session.blocked_until}
+    <Workspace
+      onUnauthorized={unauthorize}
+      note={note}
+      setNote={setNote}
+      notePinned={notePinned}
+      setNotePinned={setNotePinned}
     />
+  ) : (
+    <Login onLogin={acceptSession} session={session} expired={!!error} hasDraft={!!note.trim()} />
   );
 }
 

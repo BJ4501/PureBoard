@@ -1,6 +1,20 @@
 import type { ComponentChildren } from 'preact';
 
 const paths: Record<string, ComponentChildren> = {
+  eye: (
+    <>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  eyeOff: <path d="M3 3l18 18M9 5.5Q17 3 22 12l-3 4M5 7l-3 5q5 9 14 6M10 10a3 3 0 0 0 4 4" />,
+  moon: <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+    </>
+  ),
   logo: <path d="M5 5h9a4 4 0 0 1 0 8H5zM9 11h6a4 4 0 0 1 0 8H9z" />,
   grid: (
     <>
