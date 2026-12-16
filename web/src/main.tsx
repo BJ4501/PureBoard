@@ -1,6 +1,8 @@
 import { ThemeProvider, ThemeToggle } from './theme';
 import { UploadQueue, PastePreview, active, size } from './uploads';
-import { render, type ComponentChildren } from 'preact';
+import { render } from 'preact';
+import { Expiry, Modal } from './modal';
+import { Preview, writeClipboard } from './preview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, APIError, getCSRF, setCSRF } from './api';
 import { Brand, Icon } from './icons';
@@ -39,90 +41,6 @@ const itemPath = (item: Item, action = '') =>
 const itemURL = (item: Item, action: string) => `/api${itemPath(item, action)}`;
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : '操作失败，请稍后重试。';
-
-function Modal({
-  title,
-  onClose,
-  children,
-  wide = false,
-  closeButton = true,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ComponentChildren;
-  wide?: boolean;
-  closeButton?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useRef(`modal-${Math.random().toString(36).slice(2)}`);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    ref.current?.showModal();
-    return () => {
-      ref.current?.close();
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      class={`modal ${wide ? 'preview-modal' : ''}`}
-      aria-labelledby={titleId.current}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
-        const r = event.currentTarget.getBoundingClientRect();
-        if (
-          event.clientX < r.left ||
-          event.clientX > r.right ||
-          event.clientY < r.top ||
-          event.clientY > r.bottom
-        )
-          onClose();
-      }}
-    >
-      <div class="modal-header">
-        <h2 id={titleId.current}>{title}</h2>
-        {closeButton && (
-          <button class="icon-button" onClick={onClose} aria-label={`关闭${title}`}>
-            <Icon name="x" />
-          </button>
-        )}
-      </div>
-      <div class="modal-body">{children}</div>
-    </dialog>
-  );
-}
-
-function Expiry({ item }: { item: Item }) {
-  if (item.pinned)
-    return (
-      <span class="expiry pinned">
-        <Icon name="pin" />
-        永久保留
-      </span>
-    );
-  if (!item.expires_at)
-    return (
-      <span class="expiry">
-        <Icon name="clock" />
-        自动清理已关闭
-      </span>
-    );
-  const days = Math.max(0, Math.ceil((Date.parse(item.expires_at) - Date.now()) / 86400000));
-  return (
-    <span
-      class={`expiry ${days <= 2 ? 'soon' : ''}`}
-      title={`预计 ${new Date(item.expires_at).toLocaleString('zh-CN')} 后清理`}
-    >
-      <Icon name="clock" />
-      {days ? `${days} 天后清理` : '等待自动清理'}
-    </span>
-  );
-}
 
 type ItemAction = 'pin' | 'copy' | 'download' | 'preview';
 const actionLabels: Record<ItemAction, string> = {
@@ -328,7 +246,7 @@ function ItemCard({
             aria-label={`${item.type === 'text' ? '复制' : '下载'}：${item.name}`}
             disabled={!!pending}
           >
-            {pending === primary || pending === 'preview' ? (
+            {pending === primary ? (
               <span class="spinner" />
             ) : (
               <Icon name={primary === 'copy' ? 'copy' : 'down'} />
@@ -420,7 +338,7 @@ function Workspace({
     });
   }
   const [preview, setPreview] = useState<Item | null>(null);
-  const [previewError, setPreviewError] = useState<{ id: string; message: string } | null>(null);
+  const previewGeneration = useRef(0);
   const [manualCopy, setManualCopy] = useState(false);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -434,7 +352,7 @@ function Workspace({
   const fileInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
-  const previewText = useRef<HTMLTextAreaElement>(null);
+
   const live = useRef(true);
   const request = useRef<{ id: string; xhr: XMLHttpRequest; saving: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -552,16 +470,19 @@ function Workspace({
   async function runAction(item: Item, action: ItemAction) {
     const locks = inFlight.current;
     if (locks.has(item.id)) return;
-    setPreviewError(null);
+    if (action === 'preview') {
+      previewGeneration.current++;
+      setManualCopy(false);
+      setPreview(item);
+      return;
+    }
     locks.set(item.id, action);
     setPending(new Map(locks));
     try {
-      const actions = { pin, copy, download, preview: openPreview };
+      const actions = { pin, copy, download };
       await actions[action](item);
     } catch (error) {
-      if (preview?.id === item.id && !(error instanceof APIError && error.status === 401))
-        setPreviewError({ id: item.id, message: messageOf(error) });
-      else handleError(error);
+      handleError(error);
     } finally {
       locks.delete(item.id);
       if (live.current) setPending(new Map(locks));
@@ -610,25 +531,23 @@ function Workspace({
     if (filter === 'pinned' && !updated.pinned) searchInput.current?.focus({ preventScroll: true });
   }
   async function copy(item: Item) {
+    const generation = ++previewGeneration.current;
     const complete = item.text_truncated ? await fullItem(item) : item;
-    if (!navigator.clipboard || !window.isSecureContext) {
-      setManualCopy(true);
-      setPreview(complete);
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(complete.text || '');
-    } catch {
-      setManualCopy(true);
-      setPreview(complete);
+    if (generation !== previewGeneration.current || !live.current) return;
+    if (!(await writeClipboard(complete.text || ''))) {
+      if (generation === previewGeneration.current && live.current) {
+        setManualCopy(true);
+        setPreview(complete);
+      }
       return;
     }
     notify('文本已复制。');
     await touch(complete);
   }
-  async function download(item: Item) {
+  async function download(item: Item, signal?: AbortSignal) {
     const response = await fetch(itemURL(item, 'download'), {
       method: 'HEAD',
+      signal,
       credentials: 'same-origin',
       cache: 'no-store',
     });
@@ -641,26 +560,21 @@ function Workspace({
             : '暂时无法下载，请稍后重试。',
         response.status,
       );
-    if (!live.current) return;
+    if (!live.current || signal?.aborted) return;
     const link = document.createElement('a');
     link.href = itemURL(item, 'download');
     link.download = item.type === 'text' ? `${item.name}.txt` : item.name;
     document.body.append(link);
     link.click();
     link.remove();
-    notify('已交给浏览器下载。');
+    if (!signal) notify('已交给浏览器下载。');
     const timer = setTimeout(() => {
       downloadTimers.current.delete(timer);
       void refreshRef.current();
     }, 1000);
     downloadTimers.current.add(timer);
     // Keep a fast HEAD response from turning a double-click into two downloads.
-    await new Promise((resolve) => setTimeout(resolve, 450));
-  }
-  async function openPreview(item: Item) {
-    setManualCopy(false);
-    setPreview(item.text_truncated ? await fullItem(item) : item);
-    if (item.type === 'image') await touch(item);
+    if (!signal) await new Promise((resolve) => setTimeout(resolve, 450));
   }
   async function removeItem() {
     if (!deleting || modalPending) return;
@@ -1361,80 +1275,19 @@ function Workspace({
         </Modal>
       )}
       {preview && (
-        <Modal
-          title={preview.type === 'text' ? '文本预览' : preview.name}
-          onClose={() => setPreview(null)}
-          wide={preview.type !== 'file'}
-        >
-          {preview.type === 'image' ? (
-            <div class="preview-image">
-              <img
-                src={itemURL(preview, 'preview')}
-                alt={preview.name}
-                onLoad={() => setImageFailed(preview.id, false)}
-              />
-            </div>
-          ) : (
-            preview.type === 'text' && (
-              <>
-                <textarea
-                  class="preview-text"
-                  ref={previewText}
-                  value={preview.text || ''}
-                  readOnly
-                  aria-label="完整文本内容"
-                  onCopy={() => {
-                    void touch(preview).catch((error) => handleError(error));
-                  }}
-                />
-                {manualCopy && (
-                  <p class="form-help">
-                    浏览器暂不支持一键复制。点击「选中全文」，再按 Ctrl / ⌘ + C 复制。
-                  </p>
-                )}
-              </>
-            )
-          )}
-          {previewError?.id === preview.id && (
-            <p class="form-error" role="alert">
-              {previewError.message}
-            </p>
-          )}
-          <div class="preview-details">
-            <span>{size(preview.size)}</span>
-            <Expiry item={preview} />
-          </div>
-          <div class="modal-actions">
-            {preview.type === 'text' && manualCopy ? (
-              <button
-                class="button primary"
-                onClick={() => {
-                  previewText.current?.focus();
-                  previewText.current?.select();
-                }}
-              >
-                选中全文
-              </button>
-            ) : (
-              <button
-                class="button primary"
-                disabled={pending.has(preview.id)}
-                onClick={() => runAction(preview, preview.type === 'text' ? 'copy' : 'download')}
-              >
-                {pending.has(preview.id) ? (
-                  <span class="spinner" />
-                ) : (
-                  <Icon name={preview.type === 'text' ? 'copy' : 'down'} />
-                )}
-                {preview.type === 'text'
-                  ? '复制文本'
-                  : preview.type === 'file'
-                    ? '下载文件'
-                    : '下载原图'}
-              </button>
-            )}
-          </div>
-        </Modal>
+        <Preview
+          key={preview.id}
+          item={preview}
+          manual={manualCopy}
+          onClose={() => {
+            previewGeneration.current++;
+            setPreview(null);
+          }}
+          onUnauthorized={onUnauthorized}
+          download={download}
+          onUse={touch}
+          onImageLoaded={() => setImageFailed(preview.id, false)}
+        />
       )}
       {deleting && (
         <Modal
