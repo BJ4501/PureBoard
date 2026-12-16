@@ -125,27 +125,98 @@ function Expiry({ item }: { item: Item }) {
   );
 }
 
-function ItemCard({
+type ItemAction = 'pin' | 'copy' | 'download' | 'preview';
+const actionLabels: Record<ItemAction, string> = {
+  pin: '正在更新保留状态',
+  copy: '正在复制',
+  download: '正在准备下载',
+  preview: '正在加载预览',
+};
+
+function Thumbnail({
   item,
-  onPin,
-  onCopy,
-  onDownload,
+  failed,
+  onRetry,
+  onError,
   onPreview,
-  onDelete,
-  pending,
 }: {
   item: Item;
-  onPin: (item: Item) => void;
-  onCopy: (item: Item) => void;
-  onDownload: (item: Item) => void;
-  onPreview: (item: Item) => void;
-  onDelete: (item: Item) => void;
-  pending: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  onError: () => void;
+  onPreview: () => void;
 }) {
-  const [imageError, setImageError] = useState(false);
-  const ext = item.name.includes('.')
-    ? item.name.split('.').at(-1)!.slice(0, 5).toUpperCase()
-    : 'FILE';
+  const [shape, setShape] = useState('landscape');
+  return (
+    <button
+      class={`image-thumb ${shape}`}
+      aria-label={`${failed ? '重新加载' : '预览'}：${item.name}`}
+      onClick={failed ? onRetry : onPreview}
+    >
+      {failed ? (
+        <span class="image-error">
+          <Icon name="refresh" />
+          <span>重新加载</span>
+        </span>
+      ) : (
+        <>
+          <img
+            src={itemURL(item, 'preview')}
+            alt={item.name}
+            loading="lazy"
+            decoding="async"
+            onError={onError}
+            onLoad={(event) => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              const ratio = naturalHeight / naturalWidth;
+              setShape(ratio >= 3 ? 'tall' : ratio >= 0.9 ? 'contain' : 'landscape');
+            }}
+          />
+          {shape === 'tall' && <span class="tall-label">长图</span>}
+        </>
+      )}
+    </button>
+  );
+}
+
+function ItemCard({
+  item,
+  onAction,
+  onDelete,
+  pending,
+  imageFailed,
+  setImageFailed,
+  listView,
+}: {
+  item: Item;
+  onAction: (item: Item, action: ItemAction) => void;
+  onDelete: (item: Item) => void;
+  pending?: ItemAction;
+  imageFailed: boolean;
+  listView: boolean;
+  setImageFailed: (id: string, failed: boolean) => void;
+}) {
+  const dot = item.name.lastIndexOf('.');
+  const suffix =
+    dot > 0 && dot < item.name.length - 1 && item.name.length - dot <= 12
+      ? item.name.slice(dot)
+      : '';
+  const ext = suffix.slice(1, 6).toUpperCase() || 'FILE';
+  const preview = () => onAction(item, 'preview');
+  const name = (
+    <h3 class="card-title" title={item.name}>
+      <button
+        class="name-button"
+        disabled={!!pending}
+        onClick={preview}
+        aria-label={`查看完整名称：${item.name}`}
+      >
+        <span>{item.name.slice(0, item.name.length - suffix.length)}</span>
+        {suffix && <span>{suffix}</span>}
+      </button>
+    </h3>
+  );
+  const primary = item.type === 'text' ? 'copy' : 'download';
   const meta = (
     <div class="card-meta">
       <time dateTime={item.created_at} title={new Date(item.created_at).toLocaleString('zh-CN')}>
@@ -156,28 +227,20 @@ function ItemCard({
     </div>
   );
   return (
-    <article class={`item-card ${item.type}-card`}>
+    <article class={`item-card ${item.type}-card`} aria-busy={!!pending}>
+      {pending && (
+        <span class="sr-only" role="status">
+          {actionLabels[pending]}
+        </span>
+      )}
       {item.type === 'image' && (
-        <button
-          class="image-thumb"
-          aria-label={`预览：${item.name}`}
-          onClick={() => onPreview(item)}
-        >
-          {imageError ? (
-            <div class="image-error">
-              <Icon name="image" />
-              <span>图片暂时无法加载</span>
-            </div>
-          ) : (
-            <img
-              src={itemURL(item, 'preview')}
-              alt={item.name}
-              loading="lazy"
-              decoding="async"
-              onError={() => setImageError(true)}
-            />
-          )}
-        </button>
+        <Thumbnail
+          item={item}
+          failed={imageFailed}
+          onRetry={() => setImageFailed(item.id, false)}
+          onError={() => setImageFailed(item.id, true)}
+          onPreview={preview}
+        />
       )}
       <div class="card-main">
         {item.type === 'text' ? (
@@ -188,17 +251,15 @@ function ItemCard({
             </div>
             <button
               class="text-preview"
-              onClick={() => onPreview(item)}
+              onClick={preview}
               aria-label={`查看文本：${item.name}`}
-              disabled={pending}
+              disabled={!!pending}
             >
-              {item.text}
+              {listView ? item.text?.replace(/^[ \t]*\r?\n/gm, '') : item.text}
             </button>
           </>
         ) : item.type === 'image' ? (
-          <h3 class="card-title" title={item.name}>
-            {item.name}
-          </h3>
+          name
         ) : (
           <>
             <div class="card-type">
@@ -212,11 +273,7 @@ function ItemCard({
                 <Icon name={['ZIP', 'RAR', '7Z'].includes(ext) ? 'zip' : 'file'} />
                 <span>{ext}</span>
               </div>
-              <div class="file-summary">
-                <h3 class="card-title" title={item.name}>
-                  {item.name}
-                </h3>
-              </div>
+              <div class="file-summary">{name}</div>
             </div>
           </>
         )}
@@ -230,7 +287,7 @@ function ItemCard({
             onClick={() => onDelete(item)}
             aria-label={`删除：${item.name}`}
             title="删除"
-            disabled={pending}
+            disabled={!!pending}
           >
             <Icon name="trash" />
           </button>
@@ -239,18 +296,22 @@ function ItemCard({
             aria-label={`${item.pinned ? '取消永久保留' : '永久保留'}：${item.name}`}
             aria-pressed={item.pinned}
             title={item.pinned ? '取消永久保留' : '永久保留'}
-            onClick={() => onPin(item)}
-            disabled={pending}
+            onClick={() => onAction(item, 'pin')}
+            disabled={!!pending}
           >
-            <Icon name="pin" />
+            {pending === 'pin' ? <span class="spinner" /> : <Icon name="pin" />}
           </button>
           <button
             class="item-action"
-            onClick={() => (item.type === 'text' ? onCopy(item) : onDownload(item))}
+            onClick={() => onAction(item, primary)}
             aria-label={`${item.type === 'text' ? '复制' : '下载'}：${item.name}`}
-            disabled={pending}
+            disabled={!!pending}
           >
-            <Icon name={item.type === 'text' ? 'copy' : 'down'} />
+            {pending === primary || pending === 'preview' ? (
+              <span class="spinner" />
+            ) : (
+              <Icon name={primary === 'copy' ? 'copy' : 'down'} />
+            )}
             {item.type === 'text' ? '复制' : '下载'}
           </button>
         </div>
@@ -281,7 +342,21 @@ function Workspace({
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('newest');
   const [offset, setOffset] = useState(0);
-  const [listView, setListView] = useState(false);
+  const [listView, setListView] = useState(() => {
+    try {
+      return localStorage.getItem('pureboard.view') === 'list';
+    } catch {
+      return false;
+    }
+  });
+  function toggleView() {
+    setListView(!listView);
+    try {
+      localStorage.setItem('pureboard.view', listView ? 'grid' : 'list');
+    } catch {
+      /* Keep the current tab usable without storage. */
+    }
+  }
   const [settings, setSettings] = useState<Settings | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [uploadPinned, setUploadPinned] = useState(false);
@@ -289,8 +364,20 @@ function Workspace({
   const pinSelection = useRef(0);
   const [uploads, setUploads] = useState<UploadTask[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  const inFlight = useRef(new Map<string, ItemAction>());
+  const [pending, setPending] = useState(new Map<string, ItemAction>());
+  const [failedImages, setFailedImages] = useState(new Set<string>());
+  function setImageFailed(id: string, failed: boolean) {
+    setFailedImages((current) => {
+      if (current.has(id) === failed) return current;
+      const next = new Set(current);
+      if (failed) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
   const [preview, setPreview] = useState<Item | null>(null);
+  const [previewError, setPreviewError] = useState<{ id: string; message: string } | null>(null);
   const [manualCopy, setManualCopy] = useState(false);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -481,12 +568,23 @@ function Workspace({
   async function fullItem(item: Item) {
     return item.type === 'text' && item.text_truncated ? api<Item>(itemPath(item)) : item;
   }
-  function clearPending(id: string) {
-    setPendingIds((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
+  async function runAction(item: Item, action: ItemAction) {
+    const locks = inFlight.current;
+    if (locks.has(item.id)) return;
+    setPreviewError(null);
+    locks.set(item.id, action);
+    setPending(new Map(locks));
+    try {
+      const actions = { pin, copy, download, preview: openPreview };
+      await actions[action](item);
+    } catch (error) {
+      if (preview?.id === item.id && !(error instanceof APIError && error.status === 401))
+        setPreviewError({ id: item.id, message: messageOf(error) });
+      else handleError(error);
+    } finally {
+      locks.delete(item.id);
+      if (live.current) setPending(new Map(locks));
+    }
   }
   async function touch(item: Item) {
     const updated = await api<Item>(itemPath(item, 'use'), { method: 'POST' });
@@ -519,46 +617,23 @@ function Workspace({
     }
   }
   async function pin(item: Item) {
-    setPendingIds((current) => new Set(current).add(item.id));
-    try {
-      const updated = await api<Item>(itemPath(item), {
-        method: 'PATCH',
-        body: JSON.stringify({ pinned: !item.pinned }),
-      });
-      patchItem(updated);
-      await refreshRef.current(true);
-      notify(
-        updated.pinned
-          ? '已设为永久保留。'
-          : settings?.retention_days
-            ? `已取消永久保留，${settings.retention_days} 天后清理。`
-            : '已取消永久保留；自动清理当前已关闭。',
-      );
-      if (filter === 'pinned' && !updated.pinned)
-        searchInput.current?.focus({ preventScroll: true });
-    } catch (error) {
-      handleError(error);
-    } finally {
-      setPendingIds((current) => {
-        const next = new Set(current);
-        next.delete(item.id);
-        return next;
-      });
-    }
+    const updated = await api<Item>(itemPath(item), {
+      method: 'PATCH',
+      body: JSON.stringify({ pinned: !item.pinned }),
+    });
+    patchItem(updated);
+    await refreshRef.current(true);
+    notify(
+      updated.pinned
+        ? '已设为永久保留。'
+        : settings?.retention_days
+          ? `已取消永久保留，${settings.retention_days} 天后清理。`
+          : '已取消永久保留；自动清理当前已关闭。',
+    );
+    if (filter === 'pinned' && !updated.pinned) searchInput.current?.focus({ preventScroll: true });
   }
   async function copy(item: Item) {
-    let complete = item;
-    if (item.text_truncated) {
-      setPendingIds((current) => new Set(current).add(item.id));
-      try {
-        complete = await fullItem(item);
-      } catch (error) {
-        handleError(error);
-        return;
-      } finally {
-        clearPending(item.id);
-      }
-    }
+    const complete = item.text_truncated ? await fullItem(item) : item;
     if (!navigator.clipboard || !window.isSecureContext) {
       setManualCopy(true);
       setPreview(complete);
@@ -572,63 +647,43 @@ function Workspace({
       return;
     }
     notify('文本已复制。');
-    try {
-      await touch(complete);
-    } catch (error) {
-      handleError(error);
-    }
+    await touch(complete);
   }
   async function download(item: Item) {
-    try {
-      const response = await fetch(itemURL(item, 'download'), {
-        method: 'HEAD',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!response.ok)
-        throw new APIError(
-          response.status === 401
-            ? '登录已过期，请重新输入共享密码。'
-            : response.status === 404
-              ? '内容已被删除或清理。'
-              : '暂时无法下载，请稍后重试。',
-          response.status,
-        );
-      const link = document.createElement('a');
-      link.href = itemURL(item, 'download');
-      link.download = item.type === 'text' ? `${item.name}.txt` : item.name;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      notify('已交给浏览器下载。');
-      const timer = setTimeout(() => {
-        downloadTimers.current.delete(timer);
-        void refreshRef.current(true);
-      }, 1000);
-      downloadTimers.current.add(timer);
-    } catch (error) {
-      handleError(error);
-    }
+    const response = await fetch(itemURL(item, 'download'), {
+      method: 'HEAD',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok)
+      throw new APIError(
+        response.status === 401
+          ? '登录已过期，请重新输入共享密码。'
+          : response.status === 404
+            ? '内容已被删除或清理。'
+            : '暂时无法下载，请稍后重试。',
+        response.status,
+      );
+    if (!live.current) return;
+    const link = document.createElement('a');
+    link.href = itemURL(item, 'download');
+    link.download = item.type === 'text' ? `${item.name}.txt` : item.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    notify('已交给浏览器下载。');
+    const timer = setTimeout(() => {
+      downloadTimers.current.delete(timer);
+      void refreshRef.current(true);
+    }, 1000);
+    downloadTimers.current.add(timer);
+    // Keep a fast HEAD response from turning a double-click into two downloads.
+    await new Promise((resolve) => setTimeout(resolve, 450));
   }
   async function openPreview(item: Item) {
     setManualCopy(false);
-    if (item.type === 'text' && item.text_truncated) {
-      setPendingIds((current) => new Set(current).add(item.id));
-      try {
-        setPreview(await fullItem(item));
-      } catch (error) {
-        handleError(error);
-      } finally {
-        clearPending(item.id);
-      }
-    } else setPreview(item);
-    if (item.type === 'image') {
-      try {
-        await touch(item);
-      } catch (error) {
-        handleError(error);
-      }
-    }
+    setPreview(item.text_truncated ? await fullItem(item) : item);
+    if (item.type === 'image') await touch(item);
   }
   async function removeItem() {
     if (!deleting || modalPending) return;
@@ -1143,7 +1198,7 @@ function Workspace({
                 class="icon-button view-toggle"
                 aria-label={listView ? '切换为网格视图' : '切换为列表视图'}
                 title={listView ? '切换为网格视图' : '切换为列表视图'}
-                onClick={() => setListView((current) => !current)}
+                onClick={toggleView}
               >
                 <Icon name={listView ? 'grid' : 'list'} />
               </button>
@@ -1172,11 +1227,11 @@ function Workspace({
                 <ItemCard
                   key={item.id}
                   item={item}
-                  pending={pendingIds.has(item.id)}
-                  onPin={pin}
-                  onCopy={copy}
-                  onDownload={download}
-                  onPreview={openPreview}
+                  pending={pending.get(item.id)}
+                  listView={listView}
+                  imageFailed={failedImages.has(item.id)}
+                  setImageFailed={setImageFailed}
+                  onAction={runAction}
                   onDelete={(item) => {
                     setModalError('');
                     setDeleting(item);
@@ -1315,30 +1370,41 @@ function Workspace({
         <Modal
           title={preview.type === 'text' ? '文本预览' : preview.name}
           onClose={() => setPreview(null)}
-          wide
+          wide={preview.type !== 'file'}
         >
           {preview.type === 'image' ? (
             <div class="preview-image">
-              <img src={itemURL(preview, 'preview')} alt={preview.name} />
+              <img
+                src={itemURL(preview, 'preview')}
+                alt={preview.name}
+                onLoad={() => setImageFailed(preview.id, false)}
+              />
             </div>
           ) : (
-            <>
-              <textarea
-                class="preview-text"
-                ref={previewText}
-                value={preview.text || ''}
-                readOnly
-                aria-label="完整文本内容"
-                onCopy={() => {
-                  void touch(preview).catch((error) => handleError(error));
-                }}
-              />
-              {manualCopy && (
-                <p class="form-help">
-                  浏览器暂不支持一键复制。点击「选中全文」，再按 Ctrl / ⌘ + C 复制。
-                </p>
-              )}
-            </>
+            preview.type === 'text' && (
+              <>
+                <textarea
+                  class="preview-text"
+                  ref={previewText}
+                  value={preview.text || ''}
+                  readOnly
+                  aria-label="完整文本内容"
+                  onCopy={() => {
+                    void touch(preview).catch((error) => handleError(error));
+                  }}
+                />
+                {manualCopy && (
+                  <p class="form-help">
+                    浏览器暂不支持一键复制。点击「选中全文」，再按 Ctrl / ⌘ + C 复制。
+                  </p>
+                )}
+              </>
+            )
+          )}
+          {previewError?.id === preview.id && (
+            <p class="form-error" role="alert">
+              {previewError.message}
+            </p>
           )}
           <div class="preview-details">
             <span>{size(preview.size)}</span>
@@ -1358,10 +1424,19 @@ function Workspace({
             ) : (
               <button
                 class="button primary"
-                onClick={() => (preview.type === 'text' ? copy(preview) : download(preview))}
+                disabled={pending.has(preview.id)}
+                onClick={() => runAction(preview, preview.type === 'text' ? 'copy' : 'download')}
               >
-                <Icon name={preview.type === 'text' ? 'copy' : 'down'} />
-                {preview.type === 'text' ? '复制文本' : '下载原图'}
+                {pending.has(preview.id) ? (
+                  <span class="spinner" />
+                ) : (
+                  <Icon name={preview.type === 'text' ? 'copy' : 'down'} />
+                )}
+                {preview.type === 'text'
+                  ? '复制文本'
+                  : preview.type === 'file'
+                    ? '下载文件'
+                    : '下载原图'}
               </button>
             )}
           </div>

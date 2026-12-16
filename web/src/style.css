@@ -23,6 +23,14 @@
   --green-soft: #edf5ef;
   --red: #b44343;
   --radius: 12px;
+  --font-content: 0.9375rem;
+  --font-control: 0.875rem;
+  --font-meta: 0.8125rem;
+  --font-extension: 0.625rem;
+  --font-brand: 1.375rem;
+  --doc-bg: #f2f6fc;
+  --doc-ink: #45668f;
+  --doc-line: #d8e2ef;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -37,6 +45,9 @@
   --hover: #2b3038;
   --warning: #ffcf88;
   --warning-soft: #3a3023;
+  --doc-bg: #233144;
+  --doc-ink: #a7c9f7;
+  --doc-line: #394e69;
   --paper: #15171b;
   --surface: #202329;
   --ink: #f1f2f5;
@@ -164,7 +175,7 @@ select:focus-visible {
   stroke-width: 1.8;
 }
 .brand-word {
-  font-size: 21px;
+  font-size: var(--font-brand);
   letter-spacing: -0.8px;
   font-weight: 720;
 }
@@ -184,7 +195,7 @@ select:focus-visible {
   color: var(--secondary);
   padding: 0 14px;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--font-control);
 }
 .nav-button:hover {
   color: var(--ink);
@@ -263,7 +274,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--font-control);
   font-weight: 600;
 }
 .compose-label .icon {
@@ -282,7 +293,7 @@ select:focus-visible {
   background: transparent;
   padding: 11px 0 5px;
   line-height: 1.7;
-  font-size: 13px;
+  font-size: var(--font-content);
   outline-offset: 0;
 }
 .note-composer textarea::placeholder {
@@ -301,7 +312,7 @@ select:focus-visible {
   gap: 7px;
   align-items: center;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-meta);
   color: var(--secondary);
 }
 .check-label input {
@@ -317,7 +328,7 @@ select:focus-visible {
   gap: 7px;
   min-height: 36px;
   padding: 7px 14px;
-  font-size: 12px;
+  font-size: var(--font-control);
   font-weight: 550;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -372,11 +383,11 @@ select:focus-visible {
   margin-bottom: 1px;
 }
 .drop-title {
-  font-size: 13px;
+  font-size: var(--font-control);
   font-weight: 600;
 }
 .drop-hint {
-  font-size: 12px;
+  font-size: var(--font-meta);
   color: var(--secondary);
 }
 .upload-bottom {
@@ -408,7 +419,7 @@ select:focus-visible {
   width: 100%;
   background: transparent;
   padding: 8px 0;
-  font-size: 13px;
+  font-size: var(--font-control);
 }
 .search input::placeholder {
   color: var(--muted);
@@ -428,7 +439,7 @@ select:focus-visible {
   margin-left: auto;
 }
 .result-count {
-  font-size: 12px;
+  font-size: var(--font-meta);
   color: var(--secondary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -437,7 +448,7 @@ select:focus-visible {
   border: 0;
   background: transparent;
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-control);
   padding: 8px 4px;
   cursor: pointer;
   max-width: 140px;
@@ -459,7 +470,7 @@ select:focus-visible {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  min-height: 268px;
+  min-height: 198px;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
@@ -480,8 +491,8 @@ select:focus-visible {
   gap: 6px;
   align-items: center;
   color: var(--secondary);
-  font-size: 11px;
-  margin-bottom: 14px;
+  font-size: var(--font-meta);
+  margin-bottom: 10px;
 }
 .card-type .icon {
   width: 15px;
@@ -498,8 +509,8 @@ select:focus-visible {
   text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.85;
-  font-size: 13px;
+  line-height: 1.65;
+  font-size: var(--font-content);
   cursor: pointer;
 }
 .text-preview:hover {
@@ -510,10 +521,11 @@ select:focus-visible {
   align-items: center;
   gap: 7px;
   color: var(--secondary);
-  font-size: 11px;
+  font-size: var(--font-meta);
   line-height: 1.5;
   margin-top: auto;
-  padding-top: 13px;
+  padding-top: 12px;
+  flex-wrap: wrap;
   font-variant-numeric: tabular-nums;
 }
 .meta-dot {
@@ -526,7 +538,8 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
+  gap: 4px;
+  flex-wrap: wrap;
   min-height: 52px;
 }
 .expiry {
@@ -534,7 +547,7 @@ select:focus-visible {
   align-items: center;
   gap: 5px;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--font-meta);
   color: var(--secondary);
 }
 .expiry .icon {
@@ -550,11 +563,12 @@ select:focus-visible {
 .card-actions {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 4px;
+  margin-left: auto;
 }
 .card-actions .icon-button {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
 }
 .card-actions .icon {
   width: 16px;
@@ -565,11 +579,11 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 32px;
+  min-height: 36px;
   border: 0;
   background: none;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--font-control);
   padding: 5px 7px;
   border-radius: 6px;
 }
@@ -578,6 +592,7 @@ select:focus-visible {
 }
 .image-thumb {
   display: block;
+  position: relative;
   width: 100%;
   height: 145px;
   overflow: hidden;
@@ -602,18 +617,84 @@ select:focus-visible {
 }
 .card-title {
   margin: 0;
-  font-size: 13px;
+  min-width: 0;
+  font-size: var(--font-content);
   line-height: 1.5;
   font-weight: 550;
+}
+.name-button {
+  display: flex;
+  align-items: flex-end;
+  max-width: 100%;
+  text-align: left;
+}
+.name-button span:first-child {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.file-card .name-button span:first-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.name-button span + span {
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.name-button:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.image-thumb.contain img {
+  object-fit: contain;
+}
+.image-thumb.tall img {
+  object-position: top;
+}
+.tall-label {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 5px #0002;
+}
+.card-actions .delete {
+  margin-right: 6px;
+}
+.card-actions .delete:focus-visible {
+  color: var(--red);
+  outline-color: var(--red);
+}
+.item-card button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.item-card .image-thumb:focus-visible {
+  outline-offset: -3px;
+}
+.card-actions button:disabled {
+  opacity: 0.62;
+}
+.item-card:focus-within {
+  border-color: var(--field-border);
 }
 .file-visual {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin: 18px 0 20px;
+  margin: auto 0;
+  padding: 6px 0;
   min-width: 0;
 }
 .file-icon {
@@ -626,39 +707,36 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 1px solid #e6d5c4;
-  background: #fcf5ed;
+  border: 1px solid color-mix(in srgb, var(--warning) 24%, transparent);
+  background: var(--warning-soft);
   border-radius: 6px;
-  color: #a47d50;
+  color: var(--warning);
 }
 .file-icon .icon {
   width: 24px;
   height: 24px;
 }
 .file-icon span {
-  font-size: 8px;
+  font-size: var(--font-extension);
   font-weight: 650;
-  letter-spacing: 0.8px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  letter-spacing: 0.5px;
 }
 .file-icon.pdf {
-  color: #b4655d;
-  border-color: #efd8d4;
-  background: #fff5f3;
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 24%, transparent);
+  background: var(--red-soft);
 }
 .file-icon.doc {
-  color: #617da2;
-  border-color: #d8e2ef;
-  background: #f2f6fc;
+  color: var(--doc-ink);
+  border-color: var(--doc-line);
+  background: var(--doc-bg);
 }
 .file-summary {
   min-width: 0;
-}
-.file-summary .card-title {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 .empty {
   text-align: center;
@@ -709,13 +787,9 @@ select:focus-visible {
   grid-row: 1;
   display: block;
 }
-.list-view .card-type {
-  margin: 0 0 6px;
-}
 .list-view .text-preview {
-  -webkit-line-clamp: 1;
-  font-size: 13px;
-  white-space: normal;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
 }
 .list-view .card-meta {
   padding-top: 5px;
@@ -736,10 +810,11 @@ select:focus-visible {
   grid-column: 1;
   grid-row: 1;
 }
-.list-view .file-card {
+.list-view .file-card,
+.list-view .text-card {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-.list-view .file-card .card-main {
+.list-view :is(.file-card, .text-card) .card-main {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr);
   grid-column: 1;
@@ -750,28 +825,45 @@ select:focus-visible {
 .list-view .file-visual {
   display: contents;
 }
-.list-view .file-icon {
+.list-view .file-icon,
+.list-view .text-card .card-type {
   grid-column: 1;
-  grid-row: 1 / 3;
-  width: 49px;
+  grid-row: 1/3;
+  width: 52px;
   height: 61px;
+  align-self: center;
 }
-.list-view .file-summary {
+.list-view .text-card .card-type {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  border-radius: 6px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 12px;
+}
+.list-view .text-card .card-type .icon {
+  width: 20px;
+  height: 20px;
+}
+.list-view .file-summary,
+.list-view .text-preview {
   align-self: end;
 }
-.list-view .file-card .card-meta {
+.list-view :is(.file-card, .text-card) .card-meta {
   grid-column: 2;
   align-self: start;
 }
-.list-view .text-card {
-  grid-template-columns: minmax(0, 1fr) auto;
+.list-view .image-error {
+  font-size: 12px;
+  gap: 3px;
 }
-.list-view .text-card .card-main {
-  grid-column: 1;
-  padding-left: 3px;
-}
-.list-view .text-card .card-type {
-  display: none;
+.list-view .tall-label {
+  font-size: 10px;
+  right: 2px;
+  bottom: 2px;
+  padding: 1px 3px;
 }
 .modal {
   /* Restore native dialog centering after Tailwind Preflight resets margins. */
@@ -938,7 +1030,7 @@ select:focus-visible {
   box-shadow: 0 5px 20px #17253718;
   padding: 12px 17px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: var(--font-meta);
   z-index: 50;
   opacity: 0;
   pointer-events: none;
@@ -1077,13 +1169,13 @@ select:focus-visible {
     font-size: 13px;
   }
   .drop-hint {
-    font-size: 11px;
+    font-size: 12px;
   }
   .upload-bottom {
     padding: 0 15px 0 0;
   }
   .upload-bottom .check-label {
-    font-size: 11px;
+    font-size: 13px;
   }
   .toolbar {
     margin-top: 22px;
@@ -1126,15 +1218,37 @@ select:focus-visible {
   .list-view .card-actions {
     margin-left: auto;
   }
-  .list-view .file-card .card-main {
-    grid-column: 1 / 3;
+  .list-view :is(.file-card, .text-card) .card-main {
+    grid-column: 1/3;
     grid-template-columns: 66px minmax(0, 1fr);
   }
-  .list-view .text-card .card-main {
-    grid-column: 1 / 3;
+  .list-view .image-thumb {
+    width: 54px;
+    height: 58px;
   }
-  .list-view .text-preview {
-    -webkit-line-clamp: 2;
+  .card-actions .icon-button {
+    height: 44px;
+    width: 44px;
+  }
+  .item-action {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .card-actions {
+    gap: 2px;
+  }
+  .card-actions .delete {
+    margin-right: 4px;
+  }
+  .card-footer {
+    margin: 0 10px;
+    padding: 4px 0 4px 2px;
+  }
+  .list-view .card-footer {
+    gap: 4px;
+  }
+  .search input {
+    font-size: 16px;
   }
 }
 @media (max-width: 640px) {
@@ -1142,7 +1256,7 @@ select:focus-visible {
     grid-template-columns: 1fr;
   }
   .item-card {
-    min-height: 245px;
+    min-height: 168px;
   }
   .image-thumb {
     height: 154px;
@@ -1159,7 +1273,7 @@ select:focus-visible {
     padding: 0 17px 12px 53px;
   }
   .nav-button {
-    padding: 0 10px;
+    padding: 0 6px;
   }
   .nav-button .icon {
     width: 13px;
@@ -1362,7 +1476,7 @@ select:focus-visible {
   justify-content: space-between;
 }
 .note-heading .text-button {
-  font-size: 12px;
+  font-size: var(--font-meta);
   text-decoration: none;
   color: var(--accent);
 }
@@ -1483,16 +1597,16 @@ select:focus-visible {
 }
 .upload-queue-heading h2 {
   margin: 0 auto 0 0;
-  font-size: 13px;
+  font-size: var(--font-control);
   font-weight: 550;
 }
 .queue-summary {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: var(--font-meta);
   line-height: 1.7;
 }
 .upload-queue .text-button {
-  font-size: 12px;
+  font-size: var(--font-meta);
   min-height: 36px;
   min-width: 36px;
   color: var(--accent);
@@ -1542,14 +1656,14 @@ select:focus-visible {
 }
 .upload-file-name {
   display: block;
-  font-size: 13px;
+  font-size: var(--font-control);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .upload-file-meta {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--font-meta);
   line-height: 1.6;
   color: var(--secondary);
   overflow-wrap: anywhere;
