@@ -686,3 +686,32 @@ func TestRequestBodyDeadlinesReleaseUploads(t *testing.T) {
 		t.Fatal("timed out upload leaked file")
 	}
 }
+
+func TestSearchSnippetPreservesText(t *testing.T) {
+	s := testServer(t, testConfig(t))
+	for _, tc := range []struct{ prefix, needle string }{
+		{strings.Repeat("项目", 40), "XY42.+"},
+		{strings.Repeat("文", 400), strings.Repeat("图", 254) + "A"},
+	} {
+		text := tc.prefix + tc.needle + "尾部"
+		added, err := s.Store.AddText("标题", text, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := s.Store.List(ListOptions{Limit: 60, Type: "pinned", Sort: "size", Query: strings.ToLower(tc.needle)})
+		if err != nil || len(list.Items) != 1 {
+			t.Fatalf("search: %v %+v", err, list)
+		}
+		got := list.Items[0]
+		if !strings.Contains(got.Snippet, tc.needle) || len([]rune(got.Snippet)) > 280 || got.ID != added.ID {
+			t.Fatalf("wrong snippet: %q", got.Snippet)
+		}
+		if got.TextTruncated != (len([]rune(text)) > 280) || !strings.HasPrefix(text, got.Text) {
+			t.Fatal("search changed preview")
+		}
+		full, err := s.Store.Get(got.ID)
+		if err != nil || full.Text != text || full.Snippet != "" {
+			t.Fatal("search changed original", err)
+		}
+	}
+}

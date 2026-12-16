@@ -28,6 +28,7 @@ type Item struct {
 	Type          string     `json:"type"`
 	Name          string     `json:"name"`
 	Text          string     `json:"text,omitempty"`
+	Snippet       string     `json:"snippet,omitempty"`
 	TextTruncated bool       `json:"text_truncated,omitempty"`
 	Size          int64      `json:"size"`
 	MIME          string     `json:"mime_type"`
@@ -163,7 +164,7 @@ func scanItem(row scanner, truncated ...bool) (Item, error) {
 	var created, used int64
 	args := []any{&i.ID, &i.Type, &i.Name, &i.Text, &i.Size, &i.MIME, &i.path, &created, &used, &i.Pinned}
 	if len(truncated) > 0 && truncated[0] {
-		args = append(args, &i.TextTruncated)
+		args = append(args, &i.TextTruncated, &i.Snippet)
 	}
 	err := row.Scan(args...)
 	i.CreatedAt = time.UnixMilli(created).UTC()
@@ -333,10 +334,18 @@ func (s *Store) List(o ListOptions) (ListResult, error) {
 	case "name":
 		order = "name COLLATE NOCASE ASC,id ASC"
 	case "size":
-		order = "size DESC,created DESC"
+		order = "size DESC,created DESC,id DESC"
 	}
 	args = append(args, o.Limit, o.Offset)
 	listColumns := strings.Replace(columns, ",text,", ",substr(text,1,280),", 1) + ",length(text)>280"
+	// Keep the original preview and truncation flag intact for copying and opening.
+	// SQLite counts Unicode characters, so even a 255-character match fits this window.
+	if o.Query != "" {
+		listColumns += ",substr(text,max(1,instr(lower(text),lower(?))-10),280)"
+		args = append([]any{o.Query}, args...)
+	} else {
+		listColumns += ",''"
+	}
 	rows, err = s.db.Query("SELECT "+listColumns+" FROM items"+where+" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return r, err

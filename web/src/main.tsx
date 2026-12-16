@@ -4,11 +4,19 @@ import { render, type ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, APIError, getCSRF, setCSRF } from './api';
 import { Brand, Icon } from './icons';
-import type { Filter, Item, Listing, Session, Settings, Sort, UploadTask } from './types';
+import type { Filter, Item, Session, Settings, UploadTask } from './types';
 import { Login, ConnectionStatus, authError } from './login';
 import './style.css';
 
-const PAGE_SIZE = 60;
+import {
+  useLibrary,
+  Pager,
+  Highlight,
+  ListError,
+  SortSelect,
+  PAGE_SIZE,
+  SEARCH_LIMIT,
+} from './library';
 const MAX_TEXT_BYTES = 1024 * 1024;
 const names: Record<Filter, string> = {
   all: '全部内容',
@@ -17,15 +25,6 @@ const names: Record<Filter, string> = {
   file: '文件',
   pinned: '永久保留',
 };
-const emptyListing: Listing = {
-  items: [],
-  total: 0,
-  counts: { all: 0, text: 0, image: 0, file: 0, pinned: 0 },
-  used_bytes: 0,
-  max_total_bytes: 0,
-  max_file_bytes: 0,
-};
-
 function relativeTime(time: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60000));
   if (minutes < 1) return '刚刚';
@@ -187,6 +186,7 @@ function ItemCard({
   imageFailed,
   setImageFailed,
   listView,
+  query,
 }: {
   item: Item;
   onAction: (item: Item, action: ItemAction) => void;
@@ -194,6 +194,7 @@ function ItemCard({
   pending?: ItemAction;
   imageFailed: boolean;
   listView: boolean;
+  query: string;
   setImageFailed: (id: string, failed: boolean) => void;
 }) {
   const dot = item.name.lastIndexOf('.');
@@ -201,6 +202,9 @@ function ItemCard({
     dot > 0 && dot < item.name.length - 1 && item.name.length - dot <= 12
       ? item.name.slice(dot)
       : '';
+  const stem = item.name.slice(0, item.name.length - suffix.length);
+  const match = query ? item.name.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  const crosses = match >= 0 && match < stem.length && match + query.length > stem.length;
   const ext = suffix.slice(1, 6).toUpperCase() || 'FILE';
   const preview = () => onAction(item, 'preview');
   const name = (
@@ -211,11 +215,18 @@ function ItemCard({
         onClick={preview}
         aria-label={`查看完整名称：${item.name}`}
       >
-        <span>{item.name.slice(0, item.name.length - suffix.length)}</span>
-        {suffix && <span>{suffix}</span>}
+        <span>
+          <Highlight text={stem} query={crosses ? query.slice(0, stem.length - match) : query} />
+        </span>
+        {suffix && (
+          <span>
+            <Highlight text={suffix} query={crosses ? query.slice(stem.length - match) : query} />
+          </span>
+        )}
       </button>
     </h3>
   );
+  const summary = (query && item.snippet) || item.text || '';
   const primary = item.type === 'text' ? 'copy' : 'download';
   const meta = (
     <div class="card-meta">
@@ -255,7 +266,17 @@ function ItemCard({
               aria-label={`查看文本：${item.name}`}
               disabled={!!pending}
             >
-              {listView ? item.text?.replace(/^[ \t]*\r?\n/gm, '') : item.text}
+              {query && item.snippet && item.text && !item.text.startsWith(item.snippet) && '…'}
+              <Highlight
+                text={
+                  query
+                    ? summary.replace(/[\r\n]+/g, ' ')
+                    : listView
+                      ? summary.replace(/^[ \t]*\r?\n/gm, '')
+                      : summary
+                }
+                query={query}
+              />
             </button>
           </>
         ) : item.type === 'image' ? (
@@ -333,15 +354,37 @@ function Workspace({
   notePinned: boolean;
   setNotePinned: (value: boolean) => void;
 }) {
-  const [listing, setListing] = useState<Listing>(emptyListing);
-  const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<Sort>('newest');
-  const [offset, setOffset] = useState(0);
+  const {
+    listing,
+    setListing,
+    loaded,
+    loading,
+    error: listError,
+    updates,
+    section,
+    refreshRef,
+    invalid,
+    queryLength,
+    matched,
+    paging,
+    offset,
+    filter,
+    search,
+    query,
+    sort,
+    changeSearch,
+    chooseFilter,
+    changeSort,
+    reset,
+    page,
+    retry,
+    restore,
+  } = useLibrary(onUnauthorized);
+  const showPages = matched && !invalid && listing.total > PAGE_SIZE;
+  const pageError =
+    paging && listError
+      ? '翻页失败，仍显示第 ' + (offset / PAGE_SIZE + 1) + ' 页。' + listError
+      : '';
   const [listView, setListView] = useState(() => {
     try {
       return localStorage.getItem('pureboard.view') === 'list';
@@ -392,8 +435,6 @@ function Workspace({
   const searchInput = useRef<HTMLInputElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
   const previewText = useRef<HTMLTextAreaElement>(null);
-  const listController = useRef<AbortController | null>(null);
-  const requestSequence = useRef(0);
   const live = useRef(true);
   const request = useRef<{ id: string; xhr: XMLHttpRequest; saving: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -440,66 +481,6 @@ function Workspace({
     [onUnauthorized, notify],
   );
 
-  const refresh = useCallback(
-    async (background = false) => {
-      const sequence = ++requestSequence.current;
-      listController.current?.abort();
-      const controller = new AbortController();
-      listController.current = controller;
-      if (!background) setLoading(true);
-      try {
-        const params = new URLSearchParams({
-          type: filter,
-          q: query,
-          sort,
-          limit: String(PAGE_SIZE),
-          offset: String(offset),
-        });
-        const result = await api<Listing>(`/items?${params}`, { signal: controller.signal });
-        if (!live.current || sequence !== requestSequence.current) return;
-        if (offset > 0 && offset >= result.total) {
-          setOffset(Math.max(0, Math.floor(Math.max(0, result.total - 1) / PAGE_SIZE) * PAGE_SIZE));
-          return;
-        }
-        setListing({ ...result, items: result.items || [] });
-        setLoaded(true);
-        setListError('');
-      } catch (error) {
-        if (!live.current || controller.signal.aborted || sequence !== requestSequence.current)
-          return;
-        if (error instanceof APIError && error.status === 401) onUnauthorized(error.message);
-        else setListError(messageOf(error));
-      } finally {
-        if (live.current && sequence === requestSequence.current) setLoading(false);
-      }
-    },
-    [filter, query, sort, offset, onUnauthorized],
-  );
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setQuery(search.trim());
-      setOffset(0);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [search]);
-  useEffect(() => {
-    void refresh();
-    const poll = () => {
-      if (document.visibilityState === 'visible') void refresh(true);
-    };
-    const timer = setInterval(poll, 5000);
-    window.addEventListener('focus', poll);
-    document.addEventListener('visibilitychange', poll);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('focus', poll);
-      document.removeEventListener('visibilitychange', poll);
-      listController.current?.abort();
-    };
-  }, [refresh]);
   useEffect(() => {
     let cancelled = false;
     const readSettings = async (background = true) => {
@@ -529,7 +510,6 @@ function Workspace({
   useEffect(
     () => () => {
       live.current = false;
-      listController.current?.abort();
       clearTimeout(toastTimer.current);
       request.current?.xhr.abort();
       downloadTimers.current.forEach(clearTimeout);
@@ -545,17 +525,18 @@ function Workspace({
     return () => window.removeEventListener('beforeunload', warn);
   }, [hasUploads]);
 
-  function chooseFilter(value: Filter) {
-    setFilter(value);
-    setOffset(0);
-  }
   function patchItem(item: Item) {
     // Mutation responses may contain full text; keep list previews bounded.
     setListing((current) => ({
       ...current,
       items: current.items.map((existing) =>
         existing.id === item.id
-          ? { ...item, text: existing.text, text_truncated: existing.text_truncated }
+          ? {
+              ...item,
+              text: existing.text,
+              snippet: existing.snippet,
+              text_truncated: existing.text_truncated,
+            }
           : existing,
       ),
     }));
@@ -603,11 +584,7 @@ function Workspace({
       setExpanded(false);
       setNote('');
       setNotePinned(false);
-      setFilter('all');
-      setSearch('');
-      setQuery('');
-      setOffset(0);
-      await refreshRef.current(true);
+      reset();
       notify('文本已添加。');
       noteInput.current?.focus();
     } catch (error) {
@@ -622,7 +599,7 @@ function Workspace({
       body: JSON.stringify({ pinned: !item.pinned }),
     });
     patchItem(updated);
-    await refreshRef.current(true);
+    await refreshRef.current();
     notify(
       updated.pinned
         ? '已设为永久保留。'
@@ -674,7 +651,7 @@ function Workspace({
     notify('已交给浏览器下载。');
     const timer = setTimeout(() => {
       downloadTimers.current.delete(timer);
-      void refreshRef.current(true);
+      void refreshRef.current();
     }, 1000);
     downloadTimers.current.add(timer);
     // Keep a fast HEAD response from turning a double-click into two downloads.
@@ -692,7 +669,7 @@ function Workspace({
     try {
       await api<void>(itemPath(deleting), { method: 'DELETE' });
       setDeleting(null);
-      await refreshRef.current(true);
+      await refreshRef.current();
       notify('内容已删除。');
       searchInput.current?.focus({ preventScroll: true });
     } catch (error) {
@@ -739,7 +716,7 @@ function Workspace({
       });
       setSettings(result);
       setShowSettings(false);
-      await refreshRef.current(true);
+      await refreshRef.current();
       notify('保留规则已更新。');
     } catch (error) {
       handleError(error, true);
@@ -783,12 +760,7 @@ function Workspace({
         ...current.filter((t) => !['complete', 'cancelled'].includes(t.status)),
         ...batch,
       ]);
-      if (batch.some(active)) {
-        setFilter('all');
-        setSearch('');
-        setQuery('');
-        setOffset(0);
-      }
+      if (batch.some(active)) reset();
     },
     [listing.max_file_bytes, uploadPinned, notify],
   );
@@ -825,7 +797,7 @@ function Workspace({
       if (xhr.status >= 200 && xhr.status < 300) {
         update({ status: 'complete', progress: 100 });
         if (task.pinned && task.pinSelection === pinSelection.current) setUploadPinned(false);
-        void refreshRef.current(true);
+        void refreshRef.current();
       } else {
         const unknown = [502, 504].includes(xhr.status);
         let message = unknown
@@ -959,8 +931,7 @@ function Workspace({
             href="/"
             onClick={(event) => {
               event.preventDefault();
-              chooseFilter('all');
-              setSearch('');
+              reset();
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             aria-label="PureBoard 首页"
@@ -1118,12 +1089,7 @@ function Workspace({
             cancel={cancelUpload}
             retry={retryUpload}
             remove={removeUpload}
-            refresh={() => {
-              chooseFilter('all');
-              setSearch('');
-              setQuery('');
-              void refreshRef.current(true);
-            }}
+            refresh={reset}
           />
         )}
         {pasted.length > 0 && (
@@ -1153,47 +1119,53 @@ function Workspace({
             </div>
           </Modal>
         )}
-        <section aria-labelledby="library-title">
+        <section ref={section} class="library" tabIndex={-1} aria-labelledby="library-title">
           <h2 class="sr-only" id="library-title">
             {names[filter]}
           </h2>
           <div class="toolbar">
-            <label class="search">
+            <div class="search">
               <Icon name="search" />
               <input
                 ref={searchInput}
                 type="search"
-                placeholder="搜索内容"
+                spellcheck={false}
+                placeholder="搜索文本或文件名"
                 aria-label="搜索文本或文件名"
+                aria-invalid={invalid}
+                aria-describedby={invalid ? 'query-error' : undefined}
                 value={search}
-                onInput={(event) => setSearch(event.currentTarget.value)}
+                onInput={(e) => changeSearch(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && !e.isComposing) changeSearch('');
+                }}
               />
-              <kbd aria-hidden="true">/</kbd>
-            </label>
+              {search ? (
+                <button
+                  class="icon-button"
+                  aria-label="清空搜索"
+                  onClick={() => {
+                    changeSearch('');
+                    searchInput.current?.focus();
+                  }}
+                >
+                  <Icon name="x" />
+                </button>
+              ) : (
+                <kbd aria-hidden="true">/</kbd>
+              )}
+            </div>
             <div class="toolbar-tools">
               <span class="result-count" aria-live="polite">
-                {loaded ? `${listing.total} 项` : '…'}
+                {invalid
+                  ? '搜索词过长'
+                  : loading && !paging
+                    ? '加载中…'
+                    : matched
+                      ? (query ? '找到 ' : '共 ') + listing.total + ' 项'
+                      : '未加载'}
               </span>
-              {loading && loaded && (
-                <span class="spinner tiny" role="status" aria-label="正在更新" />
-              )}
-              <label class="sr-only" for="sort-select">
-                排序方式
-              </label>
-              <select
-                id="sort-select"
-                class="sort"
-                value={sort}
-                onChange={(event) => {
-                  setSort(event.currentTarget.value as Sort);
-                  setOffset(0);
-                }}
-              >
-                <option value="newest">最新添加</option>
-                <option value="oldest">最早添加</option>
-                <option value="name">按名称排序</option>
-                <option value="size">文件从大到小</option>
-              </select>
+              <SortSelect sort={sort} change={changeSort} />
               <button
                 class="icon-button view-toggle"
                 aria-label={listView ? '切换为网格视图' : '切换为列表视图'}
@@ -1204,31 +1176,48 @@ function Workspace({
               </button>
             </div>
           </div>
-          {listError && (
-            <div class="error-banner" role="alert">
-              <Icon name="info" />
-              <span>
-                {listError}
-                {loaded ? ' 当前显示上一次成功读取的内容。' : ''}
-              </span>
-              <button class="text-button" onClick={() => refresh()}>
-                重试
-              </button>
+          {invalid && (
+            <p id="query-error" class="inline-error" role="alert">
+              搜索词最多 {SEARCH_LIMIT} 个字符，当前 {queryLength} 个。请缩短后再搜索。
+            </p>
+          )}
+          {updates && (
+            <button class="new-items button" onClick={() => page(1)}>
+              <Icon name="refresh" />
+              有新内容，点击查看
+            </button>
+          )}
+          {showPages && (
+            <Pager compact total={listing.total} offset={offset} go={page} disabled={loading} />
+          )}
+          {listError && !invalid && <ListError message={pageError || listError} retry={retry} />}
+          {listError && !matched && loaded && !invalid && (
+            <button class="button" onClick={restore}>
+              恢复上次筛选
+            </button>
+          )}
+          {loading && paging && (
+            <div class="page-progress" role="status">
+              <span class="spinner" />
+              正在翻页…
             </div>
           )}
-          {!loaded && loading ? (
-            <div class="loading-state" role="status">
-              <span class="spinner" />
-              正在加载…
-            </div>
+          {invalid ? null : !matched ? (
+            loading && (
+              <div class="loading-state" role="status">
+                <span class="spinner" />
+                {query ? '正在搜索…' : '正在加载…'}
+              </div>
+            )
           ) : listing.items.length ? (
-            <div class={`items ${listView ? 'list-view' : ''}`} aria-busy={loading}>
+            <div class={`items ${listView ? 'list-view' : ''}`} aria-busy={loading} inert={loading}>
               {listing.items.map((item) => (
                 <ItemCard
                   key={item.id}
                   item={item}
                   pending={pending.get(item.id)}
                   listView={listView}
+                  query={query}
                   imageFailed={failedImages.has(item.id)}
                   setImageFailed={setImageFailed}
                   onAction={runAction}
@@ -1240,39 +1229,44 @@ function Workspace({
               ))}
             </div>
           ) : (
-            !listError && (
-              <div class="empty">
-                <Icon name={query ? 'search' : filter === 'pinned' ? 'pin' : 'file'} />
-                <p>
-                  {query
-                    ? '没有找到相关内容'
+            <div class="empty">
+              <Icon name={query ? 'search' : filter === 'pinned' ? 'pin' : 'file'} />
+              <p>
+                {query
+                  ? '在「' + names[filter] + '」中没有找到“' + query + '”'
+                  : filter === 'all'
+                    ? '暂无内容'
                     : filter === 'pinned'
                       ? '暂无永久保留的内容'
-                      : '暂无内容'}
-                </p>
-              </div>
-            )
+                      : '暂无' + names[filter]}
+              </p>
+              {(query || filter !== 'all') && (
+                <div class="empty-actions">
+                  {query && (
+                    <button
+                      class="button"
+                      onClick={() => {
+                        changeSearch('');
+                        searchInput.current?.focus();
+                      }}
+                    >
+                      清空搜索
+                    </button>
+                  )}
+                  {filter !== 'all' && (
+                    <button class="button" onClick={reset}>
+                      查看全部内容
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
-          {listing.total > PAGE_SIZE && (
-            <nav class="pagination" aria-label="分页">
-              <button
-                class="button"
-                disabled={offset === 0 || loading}
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-              >
-                上一页
-              </button>
-              <span>
-                {Math.floor(offset / PAGE_SIZE) + 1} / {Math.ceil(listing.total / PAGE_SIZE)} 页
-              </span>
-              <button
-                class="button"
-                disabled={offset + PAGE_SIZE >= listing.total || loading}
-                onClick={() => setOffset(offset + PAGE_SIZE)}
-              >
-                下一页
-              </button>
-            </nav>
+          {showPages && (
+            <>
+              {pageError && <ListError message={pageError} retry={retry} />}
+              <Pager total={listing.total} offset={offset} go={page} disabled={loading} />
+            </>
           )}
         </section>
       </main>

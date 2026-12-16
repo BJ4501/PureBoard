@@ -8,6 +8,7 @@ export interface Item {
   name: string;
   text?: string;
   text_truncated?: boolean;
+  snippet?: string;
   size: number;
   mime_type: string;
   created_at: string;
