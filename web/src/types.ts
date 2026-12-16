@@ -38,8 +38,10 @@ export interface Session {
 export interface UploadTask {
   id: string;
   file: File;
+  pinSelection: number;
   pinned: boolean;
   progress: number;
-  status: 'queued' | 'uploading' | 'complete' | 'error' | 'cancelled';
+  status:
+    'queued' | 'uploading' | 'saving' | 'unknown' | 'rejected' | 'complete' | 'error' | 'cancelled';
   error?: string;
 }

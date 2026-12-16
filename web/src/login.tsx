@@ -1,3 +1,4 @@
+import { ThemeToggle } from './theme';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { api, APIError } from './api';
@@ -29,21 +30,9 @@ export function authError(error: unknown) {
   return '连接中断，请重试。';
 }
 
-function useAuthTheme() {
-  const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
-  useEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)');
-    const change = () => setDark(media.matches);
-    media.addEventListener('change', change);
-    return () => media.removeEventListener('change', change);
-  }, []);
-  return [dark, setDark] as const;
-}
-
 export function ConnectionStatus({ error, onRetry }: { error: string; onRetry: () => void }) {
-  const [dark] = useAuthTheme();
   return (
-    <main class="app-loading auth" data-theme={dark ? 'dark' : 'light'}>
+    <main class="app-loading auth">
       <div class="brand">
         <Brand />
       </div>
@@ -151,7 +140,6 @@ export function Login({
   const [until, setUntil] = useState(session.blocked_until);
   const [clock, setClock] = useState(Date.now);
   const remaining = Math.max(0, Math.ceil((deadline - clock) / 1000));
-  const [dark, setDark] = useAuthTheme();
   useEffect(() => {
     if (!deadline) return;
     const tick = () => {
@@ -200,24 +188,15 @@ export function Login({
       setPending(false);
     }
   }
-  const themeLabel = dark ? '切换到浅色模式' : '切换到深色模式';
   const retryDate = new Date(until || deadline);
   return (
-    <main class="login-page auth" data-theme={dark ? 'dark' : 'light'}>
+    <main class="login-page auth">
       <section class="login-panel" aria-labelledby="login-title">
         <div class="login-header">
           <div class="brand login-brand">
             <Brand />
           </div>
-          <button
-            type="button"
-            class="theme-toggle"
-            aria-label={themeLabel}
-            title={themeLabel}
-            onClick={() => setDark(!dark)}
-          >
-            <Icon name={dark ? 'sun' : 'moon'} />
-          </button>
+          <ThemeToggle className="theme-toggle" />
         </div>
         <h1 id="login-title">{expired ? '重新登录共享空间' : '登录共享空间'}</h1>
         {expired && (

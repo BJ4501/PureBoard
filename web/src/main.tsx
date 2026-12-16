@@ -1,5 +1,7 @@
+import { ThemeProvider, ThemeToggle } from './theme';
+import { UploadQueue, PastePreview, active, size } from './uploads';
 import { render, type ComponentChildren } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, APIError, getCSRF, setCSRF } from './api';
 import { Brand, Icon } from './icons';
 import type { Filter, Item, Listing, Session, Settings, Sort, UploadTask } from './types';
@@ -23,13 +25,6 @@ const emptyListing: Listing = {
   max_total_bytes: 0,
   max_file_bytes: 0,
 };
-
-function size(n: number) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(2)} GB`;
-}
 
 function relativeTime(time: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60000));
@@ -290,6 +285,8 @@ function Workspace({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [uploadPinned, setUploadPinned] = useState(false);
+  // Ignore late completions from earlier selections when resetting the checkbox.
+  const pinSelection = useRef(0);
   const [uploads, setUploads] = useState<UploadTask[]>([]);
   const [dragging, setDragging] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
@@ -311,13 +308,32 @@ function Workspace({
   const listController = useRef<AbortController | null>(null);
   const requestSequence = useRef(0);
   const live = useRef(true);
-  const uploadRequests = useRef(new Map<string, XMLHttpRequest>());
+  const request = useRef<{ id: string; xhr: XMLHttpRequest; saving: boolean } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
   const downloadTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const dragDepth = useRef(0);
-  const hasUploads = uploads.some((task) => ['queued', 'uploading'].includes(task.status));
-  const noteBytes = new TextEncoder().encode(note).length;
-  const modalOpen = !!preview || !!deleting || showSettings || confirmLogout;
+  const hasUploads = uploads.some(active);
+  const [pasted, setPasted] = useState<File[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const noteBytes = useMemo(() => new TextEncoder().encode(note).length, [note]);
+  useLayoutEffect(() => {
+    const el = noteInput.current;
+    if (!el) return;
+    if (expanded) {
+      el.style.removeProperty('height');
+      return;
+    }
+    const resize = () => {
+      const scroll = el.scrollTop;
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 'px';
+      el.scrollTop = scroll;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [note, expanded]);
+  const modalOpen = pasted.length > 0 || !!preview || !!deleting || showSettings || confirmLogout;
 
   const notify = useCallback((message: string, isError = false) => {
     clearTimeout(toastTimer.current);
@@ -428,7 +444,7 @@ function Workspace({
       live.current = false;
       listController.current?.abort();
       clearTimeout(toastTimer.current);
-      uploadRequests.current.forEach((xhr) => xhr.abort());
+      request.current?.xhr.abort();
       downloadTimers.current.forEach(clearTimeout);
     },
     [],
@@ -484,8 +500,9 @@ function Workspace({
     try {
       await api<Item>('/texts', {
         method: 'POST',
-        body: JSON.stringify({ text: note.trim(), pinned: notePinned }),
+        body: JSON.stringify({ text: note, pinned: notePinned }),
       });
+      setExpanded(false);
       setNote('');
       setNotePinned(false);
       setFilter('all');
@@ -694,46 +711,40 @@ function Workspace({
         notify('正在读取空间限制，请稍后再试。', true);
         return;
       }
-      const accepted: UploadTask[] = [];
-      const rejected: string[] = [];
-      for (const file of files) {
-        if (file.size > listing.max_file_bytes) {
-          rejected.push(file.name);
-          continue;
-        }
-        accepted.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      const batch = files.map((file): UploadTask => {
+        const tooLarge = file.size > listing.max_file_bytes;
+        return {
+          id: crypto.randomUUID?.() ?? Date.now() + '-' + Math.random(),
           file,
           pinned: uploadPinned,
+          pinSelection: pinSelection.current,
           progress: 0,
-          status: 'queued',
-        });
-      }
-      if (accepted.length) {
-        setUploads((current) => [
-          ...current.filter((t) => !['complete', 'cancelled'].includes(t.status)),
-          ...accepted,
-        ]);
+          status: tooLarge ? 'rejected' : 'queued',
+          error: tooLarge ? '单个文件不能超过 ' + size(listing.max_file_bytes) + '。' : undefined,
+        };
+      });
+      if (!batch.length) return;
+      setUploads((current) => [
+        ...current.filter((t) => !['complete', 'cancelled'].includes(t.status)),
+        ...batch,
+      ]);
+      if (batch.some(active)) {
         setFilter('all');
         setSearch('');
         setQuery('');
         setOffset(0);
       }
-      if (rejected.length)
-        notify(
-          `${rejected.length} 个文件超过单文件 ${size(listing.max_file_bytes)} 限制，已跳过。`,
-          true,
-        );
     },
     [listing.max_file_bytes, uploadPinned, notify],
   );
 
   useEffect(() => {
-    if (uploadRequests.current.size) return;
+    if (request.current) return;
     const task = uploads.find((item) => item.status === 'queued');
     if (!task) return;
     const xhr = new XMLHttpRequest();
-    uploadRequests.current.set(task.id, xhr);
+    const transfer = { id: task.id, xhr, saving: false };
+    request.current = transfer;
     const update = (patch: Partial<UploadTask>) => {
       if (live.current)
         setUploads((current) =>
@@ -748,30 +759,39 @@ function Workspace({
       if (event.lengthComputable)
         update({ progress: Math.min(99, Math.round((event.loaded / event.total) * 100)) });
     };
+    xhr.upload.onload = () => {
+      // Lock synchronously even before the saving state renders.
+      transfer.saving = true;
+      update({ status: 'saving' });
+    };
     xhr.onload = () => {
-      uploadRequests.current.delete(task.id);
+      request.current = null;
       if (!live.current) return;
       if (xhr.status >= 200 && xhr.status < 300) {
         update({ status: 'complete', progress: 100 });
+        if (task.pinned && task.pinSelection === pinSelection.current) setUploadPinned(false);
         void refreshRef.current(true);
       } else {
-        let message = `上传失败（${xhr.status}），请稍后重试。`;
+        const unknown = [502, 504].includes(xhr.status);
+        let message = unknown
+          ? '网关未能确认保存结果。'
+          : `上传失败（${xhr.status}），请稍后重试。`;
         try {
           message = JSON.parse(xhr.responseText).error || message;
         } catch {
           /* Non-JSON proxy response. */
         }
-        update({ status: 'error', error: message });
+        update({ status: unknown ? 'unknown' : 'error', error: message });
         if (xhr.status === 401) onUnauthorized('登录已过期，请重新输入共享密码。');
       }
     };
     xhr.onerror = () => {
-      uploadRequests.current.delete(task.id);
-      update({ status: 'error', error: '网络连接中断，请重试上传。' });
+      request.current = null;
+      update({ status: 'unknown', error: '网络连接中断。' });
     };
     xhr.onabort = () => {
-      uploadRequests.current.delete(task.id);
-      update({ status: 'cancelled' });
+      request.current = null;
+      update({ status: 'unknown', error: '已停止发送，无法确认服务器状态。' });
     };
     const form = new FormData();
     form.append('file', task.file);
@@ -779,22 +799,30 @@ function Workspace({
   }, [uploads, onUnauthorized]);
 
   function cancelUpload(task: UploadTask) {
-    const xhr = uploadRequests.current.get(task.id);
-    if (xhr) xhr.abort();
-    else
+    const current = request.current;
+    if (current?.id === task.id) {
+      if (!current.saving) current.xhr.abort();
+    } else
       setUploads((current) =>
-        current.map((item) => (item.id === task.id ? { ...item, status: 'cancelled' } : item)),
+        current.map((item) =>
+          item.id === task.id && item.status === 'queued' ? { ...item, status: 'cancelled' } : item,
+        ),
       );
   }
-  function retryUpload(task: UploadTask) {
+  function removeUpload(id?: string) {
+    setUploads((current) => current.filter((t) => active(t) || (id !== undefined && t.id !== id)));
+  }
+  function retryUpload(id?: string) {
     setUploads((current) =>
       current.map((item) =>
-        item.id === task.id ? { ...item, status: 'queued', progress: 0, error: undefined } : item,
+        item.status === 'error' && (!id || item.id === id)
+          ? { ...item, status: 'queued', progress: 0, error: undefined }
+          : item,
       ),
     );
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const enter = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes('Files') || modalOpen) return;
       event.preventDefault();
@@ -823,7 +851,12 @@ function Workspace({
         .filter((file): file is File => !!file);
       if (files.length) {
         event.preventDefault();
-        queueFiles(files);
+        if (
+          event.target instanceof HTMLElement &&
+          event.target.closest('input,textarea,[contenteditable]')
+        )
+          setPasted(files);
+        else queueFiles(files);
       }
     };
     const keydown = (event: KeyboardEvent) => {
@@ -893,6 +926,7 @@ function Workspace({
             ))}
           </nav>
           <div class="header-actions">
+            <ThemeToggle />
             <button
               class="icon-button"
               onClick={openSettings}
@@ -920,11 +954,27 @@ function Workspace({
         <h1 class="sr-only">PureBoard 文件中转站</h1>
         <section class="compose" aria-label="添加内容">
           <form class="compose-panel note-composer" onSubmit={publish}>
-            <label class="compose-label" for="note-input">
-              <Icon name="text" />
-              新文本
-            </label>
+            <div class="note-heading">
+              <label class="compose-label" for="note-input">
+                <Icon name="text" />
+                新文本
+              </label>
+              <button
+                type="button"
+                class="text-button"
+                aria-expanded={expanded}
+                aria-controls="note-input"
+                onClick={() => {
+                  setExpanded(!expanded);
+                  noteInput.current?.focus();
+                }}
+              >
+                {expanded ? '收起' : '展开编辑'}
+              </button>
+            </div>
             <textarea
+              rows={3}
+              class={expanded ? 'expanded' : ''}
               ref={noteInput}
               id="note-input"
               placeholder="输入或粘贴文本…"
@@ -932,11 +982,19 @@ function Workspace({
               value={note}
               onInput={(event) => setNote(event.currentTarget.value)}
               disabled={publishing}
-              maxLength={MAX_TEXT_BYTES}
+              aria-invalid={noteBytes > MAX_TEXT_BYTES}
+              aria-describedby={noteBytes >= MAX_TEXT_BYTES * 0.8 ? 'note-limit' : undefined}
             />
-            {noteBytes > MAX_TEXT_BYTES && (
-              <p class="inline-error" role="alert">
-                文本超过 1 MB，请缩短内容。
+            {noteBytes >= MAX_TEXT_BYTES * 0.8 && (
+              <p
+                id="note-limit"
+                class={noteBytes > MAX_TEXT_BYTES ? 'inline-error' : 'note-size'}
+                role="status"
+              >
+                {noteBytes > MAX_TEXT_BYTES
+                  ? '超出 ' + (noteBytes - MAX_TEXT_BYTES).toLocaleString() + ' 字节，请缩短内容。'
+                  : noteBytes.toLocaleString() + ' / ' + MAX_TEXT_BYTES.toLocaleString() + ' 字节'}
+                （UTF-8，限 1 MiB）
               </p>
             )}
             <div class="compose-bottom">
@@ -978,7 +1036,10 @@ function Workspace({
                   type="checkbox"
                   aria-label="上传文件永久保留"
                   checked={uploadPinned}
-                  onChange={(event) => setUploadPinned(event.currentTarget.checked)}
+                  onChange={(event) => {
+                    pinSelection.current++;
+                    setUploadPinned(event.currentTarget.checked);
+                  }}
                 />
                 永久保留
               </label>
@@ -997,80 +1058,46 @@ function Workspace({
         </section>
 
         {uploads.length > 0 && (
-          <section class="upload-queue" aria-label="上传队列">
-            <div class="upload-queue-heading">
-              <h2>
-                上传队列{' '}
-                <span>
-                  {uploads.filter((task) => task.status === 'complete').length} / {uploads.length}
-                </span>
-              </h2>
-              {uploads.some((task) => ['complete', 'cancelled'].includes(task.status)) && (
-                <button
-                  class="text-button"
-                  onClick={() =>
-                    setUploads((current) =>
-                      current.filter((task) =>
-                        ['queued', 'uploading', 'error'].includes(task.status),
-                      ),
-                    )
-                  }
-                >
-                  清除已结束
-                </button>
-              )}
-            </div>
-            {uploads.map((task) => (
-              <div class={`upload-row upload-${task.status}`} key={task.id}>
-                <div class="upload-file-icon">
-                  <Icon name="file" />
-                </div>
-                <div class="upload-file-info">
-                  <span class="upload-file-name" title={task.file.name}>
-                    {task.file.name}
-                  </span>
-                  <div class="upload-file-meta">
-                    {size(task.file.size)} ·{' '}
-                    {task.status === 'queued'
-                      ? '等待上传'
-                      : task.status === 'uploading'
-                        ? task.progress >= 99
-                          ? '正在保存…'
-                          : `${task.progress}%`
-                        : task.status === 'complete'
-                          ? '上传完成'
-                          : task.status === 'cancelled'
-                            ? '已取消'
-                            : task.error}
-                    {task.pinned ? ' · 永久保留' : ''}
-                  </div>
-                  {task.status === 'uploading' && (
-                    <progress
-                      max="100"
-                      value={task.progress}
-                      aria-label={`${task.file.name} 上传进度`}
-                    />
-                  )}
-                </div>
-                {['uploading', 'queued'].includes(task.status) ? (
-                  <button
-                    class="icon-button"
-                    aria-label={`取消上传：${task.file.name}`}
-                    title="取消上传"
-                    onClick={() => cancelUpload(task)}
-                  >
-                    <Icon name="x" />
-                  </button>
-                ) : task.status === 'error' ? (
-                  <button class="text-button" onClick={() => retryUpload(task)}>
-                    重试
-                  </button>
-                ) : null}
-              </div>
-            ))}
-          </section>
+          <UploadQueue
+            tasks={uploads}
+            cancel={cancelUpload}
+            retry={retryUpload}
+            remove={removeUpload}
+            refresh={() => {
+              chooseFilter('all');
+              setSearch('');
+              setQuery('');
+              void refreshRef.current(true);
+            }}
+          />
         )}
-
+        {pasted.length > 0 && (
+          <Modal title="分享粘贴的图片？" onClose={() => setPasted([])}>
+            <div class="paste-preview">
+              {pasted.map((file, i) => (
+                <PastePreview file={file} key={i} />
+              ))}
+            </div>
+            <p class="delete-copy">
+              上传后，所有登录设备都能查看。{uploadPinned ? '本次上传将永久保留。' : ''}
+            </p>
+            <div class="modal-actions">
+              <button class="button" onClick={() => setPasted([])}>
+                取消
+              </button>
+              <button
+                class="button primary"
+                disabled={!loaded}
+                onClick={() => {
+                  queueFiles(pasted);
+                  setPasted([]);
+                }}
+              >
+                确认上传
+              </button>
+            </div>
+          </Modal>
+        )}
         <section aria-labelledby="library-title">
           <h2 class="sr-only" id="library-title">
             {names[filter]}
@@ -1376,7 +1403,8 @@ function Workspace({
           }}
         >
           <p class="delete-copy">
-            退出后需要重新输入共享密码。{hasUploads ? '正在进行的上传会被取消。' : ''}
+            退出后需要重新输入共享密码。
+            {hasUploads ? '未完成的上传可能中断，已发送的文件仍可能保存。' : ''}
             {note.trim() ? '尚未添加的文本不会保存。' : ''}
           </p>
           {modalError && (
@@ -1466,4 +1494,9 @@ function App() {
   );
 }
 
-render(<App />, document.getElementById('app')!);
+render(
+  <ThemeProvider>
+    <App />
+  </ThemeProvider>,
+  document.getElementById('app')!,
+);
