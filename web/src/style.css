@@ -928,6 +928,17 @@ select:focus-visible {
   bottom: 2px;
   padding: 1px 3px;
 }
+dialog[open] ~ .toast.show {
+  opacity: 0;
+}
+html:has(dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.item-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
 .modal {
   /* Restore native dialog centering after Tailwind Preflight resets margins. */
   margin: auto;
@@ -1035,6 +1046,17 @@ select:focus-visible {
   margin-top: 0;
 }
 
+.modal-actions .button {
+  min-height: 40px;
+}
+.modal-footer .form-error {
+  overflow-wrap: anywhere;
+  max-height: 20dvh;
+  overflow: auto;
+}
+.has-footer:not(.preview-modal) .modal-body > * {
+  flex-shrink: 0;
+}
 #settings-form {
   font-size: var(--font-content);
   padding: 2px;
@@ -1347,6 +1369,7 @@ select:focus-visible {
     width: 44px;
     height: 44px;
   }
+  .has-footer .button,
   .retention-warning .check-label,
   .has-footer button {
     min-height: 44px;

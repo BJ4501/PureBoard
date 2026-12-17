@@ -43,7 +43,12 @@ const itemURL = (item: Item, action: string) => `/api${itemPath(item, action)}`;
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : '操作失败，请稍后重试。';
 
-type BoardDialog = { kind: 'settings' } | { kind: 'logout' } | { kind: 'delete'; item: Item };
+type BoardDialog =
+  | { kind: 'settings' }
+  | { kind: 'logout' }
+  | { kind: 'delete'; item: Item; index: number }
+  | { kind: 'paste'; files: File[] }
+  | { kind: 'preview'; item: Item; manual: boolean };
 type ItemAction = 'pin' | 'copy' | 'download' | 'preview';
 const actionLabels: Record<ItemAction, string> = {
   pin: '正在更新保留状态',
@@ -158,7 +163,7 @@ function ItemCard({
     </div>
   );
   return (
-    <article class={`item-card ${item.type}-card`} aria-busy={!!pending}>
+    <article tabIndex={-1} class={`item-card ${item.type}-card`} aria-busy={!!pending}>
       {pending && (
         <span class="sr-only" role="status">
           {actionLabels[pending]}
@@ -340,16 +345,29 @@ function Workspace({
     });
   }
   const [dialog, setDialog] = useState<BoardDialog | null>(null);
+  const previewGeneration = useRef(0);
+  const preview = dialog?.kind === 'preview' ? dialog.item : null;
+  const pasted = dialog?.kind === 'paste' ? dialog.files : [];
   function openDialog(next: BoardDialog) {
-    setDialog(next);
+    previewGeneration.current++;
+    setDialog((current) => current ?? next);
   }
   function closeDialog() {
+    previewGeneration.current++;
     setDialog(null);
   }
-  const [pasted, setPasted] = useState<File[]>([]);
-  const [preview, setPreview] = useState<Item | null>(null);
-  const previewGeneration = useRef(0);
-  const [manualCopy, setManualCopy] = useState(false);
+  const focusAfterRemoval = useRef<{ id: string; index: number } | null>(null);
+  useLayoutEffect(() => {
+    const target = focusAfterRemoval.current;
+    if (!target || dialog || loading || listing.items.some((item) => item.id === target.id)) return;
+    focusAfterRemoval.current = null;
+    const cards = section.current?.querySelectorAll<HTMLElement>('.item-card');
+    const card = cards?.[Math.min(target.index, cards.length - 1)];
+    if (card) {
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: 'nearest' });
+    } else searchInput.current?.focus();
+  }, [dialog, listing, loading]);
   const [notice, setNotice] = useState('');
   const [noticeError, setNoticeError] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -382,7 +400,7 @@ function Workspace({
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, [note, expanded]);
-  const modalOpen = !!dialog || !!preview || pasted.length > 0;
+  const modalOpen = !!dialog;
   const notify = useCallback((message: string, isError = false) => {
     clearTimeout(toastTimer.current);
     setNotice(message);
@@ -459,9 +477,12 @@ function Workspace({
           : existing,
       ),
     }));
-    setPreview((current) =>
-      current?.id === item.id
-        ? { ...item, text: current.text, text_truncated: current.text_truncated }
+    setDialog((current) =>
+      current?.kind === 'preview' && current.item.id === item.id
+        ? {
+            ...current,
+            item: { ...item, text: current.item.text, text_truncated: current.item.text_truncated },
+          }
         : current,
     );
   }
@@ -472,9 +493,7 @@ function Workspace({
     const locks = inFlight.current;
     if (locks.has(item.id)) return;
     if (action === 'preview') {
-      previewGeneration.current++;
-      setManualCopy(false);
-      setPreview(item);
+      openDialog({ kind: 'preview', item, manual: false });
       return;
     }
     locks.set(item.id, action);
@@ -537,8 +556,7 @@ function Workspace({
     if (generation !== previewGeneration.current || !live.current) return;
     if (!(await writeClipboard(complete.text || ''))) {
       if (generation === previewGeneration.current && live.current) {
-        setManualCopy(true);
-        setPreview(complete);
+        openDialog({ kind: 'preview', item: complete, manual: true });
       }
       return;
     }
@@ -586,6 +604,11 @@ function Workspace({
       if (!(e instanceof APIError && e.status === 404)) throw e;
       gone = true;
     }
+    focusAfterRemoval.current = { id: dialog.item.id, index: dialog.index };
+    setListing((current) => ({
+      ...current,
+      items: current.items.filter((item) => item.id !== dialog.item.id),
+    }));
     closeDialog();
     notify(gone ? '这条内容已被其他设备删除或自动清理。' : '内容已删除。');
     void refreshRef.current();
@@ -739,7 +762,7 @@ function Workspace({
           event.target instanceof HTMLElement &&
           event.target.closest('input,textarea,[contenteditable]')
         )
-          setPasted(files);
+          openDialog({ kind: 'paste', files });
         else queueFiles(files);
       }
     };
@@ -943,7 +966,27 @@ function Workspace({
           />
         )}
         {pasted.length > 0 && (
-          <Modal title="分享粘贴的图片？" onClose={() => setPasted([])}>
+          <Modal
+            title="分享粘贴的图片？"
+            footer={
+              <div class="modal-actions">
+                <button class="button" onClick={() => closeDialog()}>
+                  取消
+                </button>
+                <button
+                  class="button primary"
+                  disabled={!loaded}
+                  onClick={() => {
+                    queueFiles(pasted);
+                    closeDialog();
+                  }}
+                >
+                  确认上传
+                </button>
+              </div>
+            }
+            onClose={() => closeDialog()}
+          >
             <div class="paste-preview">
               {pasted.map((file, i) => (
                 <PastePreview file={file} key={i} />
@@ -952,21 +995,6 @@ function Workspace({
             <p class="delete-copy">
               上传后，所有登录设备都能查看。{uploadPinned ? '本次上传将永久保留。' : ''}
             </p>
-            <div class="modal-actions">
-              <button class="button" onClick={() => setPasted([])}>
-                取消
-              </button>
-              <button
-                class="button primary"
-                disabled={!loaded}
-                onClick={() => {
-                  queueFiles(pasted);
-                  setPasted([]);
-                }}
-              >
-                确认上传
-              </button>
-            </div>
           </Modal>
         )}
         <section ref={section} class="library" tabIndex={-1} aria-labelledby="library-title">
@@ -1061,7 +1089,7 @@ function Workspace({
             )
           ) : listing.items.length ? (
             <div class={`items ${listView ? 'list-view' : ''}`} aria-busy={loading} inert={loading}>
-              {listing.items.map((item) => (
+              {listing.items.map((item, index) => (
                 <ItemCard
                   key={item.id}
                   item={item}
@@ -1071,7 +1099,7 @@ function Workspace({
                   imageFailed={failedImages.has(item.id)}
                   setImageFailed={setImageFailed}
                   onAction={runAction}
-                  onDelete={(item) => openDialog({ kind: 'delete', item })}
+                  onDelete={(item) => openDialog({ kind: 'delete', item, index })}
                 />
               ))}
             </div>
@@ -1135,11 +1163,8 @@ function Workspace({
         <Preview
           key={preview.id}
           item={preview}
-          manual={manualCopy}
-          onClose={() => {
-            previewGeneration.current++;
-            setPreview(null);
-          }}
+          manual={dialog?.kind === 'preview' && dialog.manual}
+          onClose={closeDialog}
           onUnauthorized={onUnauthorized}
           download={download}
           onUse={touch}
