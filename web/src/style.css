@@ -953,7 +953,7 @@ select:focus-visible {
 }
 .modal-header h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 1.125rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -970,7 +970,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--font-control);
   color: var(--secondary);
 }
 .form-input {
@@ -980,26 +980,27 @@ select:focus-visible {
   border: 1px solid var(--field-border);
   border-radius: 7px;
   background: var(--surface);
-  font-size: 13px;
+  font-size: var(--font-control);
 }
 .field-row .form-input {
-  width: 100px;
+  width: 5.5rem;
+  font-size: 1rem;
 }
 .form-help {
   margin: 11px 0 0;
   color: var(--secondary);
-  font-size: 12px;
-  line-height: 1.8;
+  font-size: var(--font-control);
+  line-height: 1.65;
 }
 .settings-section {
   border-top: 1px solid var(--line);
-  margin-top: 22px;
+  margin-top: 18px;
   padding-top: 16px;
 }
 .storage-label {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--font-control);
   color: var(--secondary);
 }
 .storage-bar {
@@ -1010,7 +1011,6 @@ select:focus-visible {
   overflow: hidden;
 }
 .storage-fill {
-  min-width: 3px;
   height: 100%;
   background: #a0b4a7;
   border-radius: inherit;
@@ -1020,7 +1020,7 @@ select:focus-visible {
   margin-top: 15px;
   background: var(--warning-soft);
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--font-control);
   color: var(--warning);
 }
 .retention-warning .check-label {
@@ -1032,7 +1032,116 @@ select:focus-visible {
   align-items: center;
   justify-content: flex-end;
   gap: 9px;
-  margin-top: 24px;
+  margin-top: 0;
+}
+
+#settings-form {
+  font-size: var(--font-content);
+  padding: 2px;
+}
+#settings-form strong,
+.cleanup-toggle {
+  font-weight: 600;
+  color: var(--ink);
+  font-size: var(--font-content);
+}
+.cleanup-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.cleanup-toggle input {
+  appearance: none;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 20px;
+  background: var(--secondary);
+  cursor: pointer;
+  padding: 3px;
+}
+.cleanup-toggle input:checked {
+  background: var(--accent);
+}
+.cleanup-toggle input::before {
+  content: '';
+  display: block;
+  background: var(--surface);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.cleanup-toggle input:checked::before {
+  transform: translateX(18px);
+}
+#settings-form .field-row {
+  margin-top: 8px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#settings-form .form-input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.retention-warning {
+  line-height: 1.65;
+}
+.retention-warning .check-label {
+  font-size: inherit;
+  min-height: 36px;
+}
+.retention-warning p + p,
+.logout-warning li + li {
+  margin-top: 6px;
+}
+.logout-warning {
+  list-style: disc;
+  padding-left: 30px;
+}
+.delete-details {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--hover);
+  padding: 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+  font-size: var(--font-content);
+}
+.delete-details > img {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+}
+.delete-details > .icon {
+  width: 24px;
+  height: 24px;
+  color: var(--secondary);
+  flex: none;
+}
+.delete-details > div {
+  min-width: 0;
+}
+.delete-details strong {
+  font-weight: 550;
+  white-space: pre-line;
+  display: block;
+  max-height: 24dvh;
+  overflow: auto;
+}
+.delete-details p {
+  margin-top: 6px;
+  font-size: var(--font-control);
+  color: var(--secondary);
+}
+.delete-details .expiry {
+  display: inline-flex;
+  margin-top: 8px;
 }
 .modal.has-footer[open] {
   display: flex;
@@ -1238,6 +1347,7 @@ select:focus-visible {
     width: 44px;
     height: 44px;
   }
+  .retention-warning .check-label,
   .has-footer button {
     min-height: 44px;
   }
@@ -1254,9 +1364,7 @@ select:focus-visible {
   .has-footer .modal-header {
     padding-block: 8px;
   }
-  .has-footer .modal-header h2 {
-    font-size: 16px;
-  }
+
   .modal-footer {
     padding-block: 10px;
   }
@@ -1321,7 +1429,7 @@ select:focus-visible {
   }
 }
 .delete-copy {
-  font-size: 13px;
+  font-size: var(--font-content);
   line-height: 1.8;
   color: var(--secondary);
   overflow-wrap: anywhere;
@@ -1886,9 +1994,7 @@ select:focus-visible {
   color: var(--secondary);
   font-size: 12px;
 }
-.settings-section > .form-label {
-  margin: 0;
-}
+
 .retention-warning .check-label {
   display: flex;
 }

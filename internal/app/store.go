@@ -40,20 +40,22 @@ type Item struct {
 }
 
 type Settings struct {
-	RetentionDays int `json:"retention_days"`
+	Version       string `json:"version"`
+	RetentionDays int    `json:"retention_days"`
 }
 type Store struct {
-	db             *sql.DB
-	lock           *os.File
-	closed         bool
-	mu             sync.Mutex // Coordinates publication, use, quota, cleanup and opening downloads.
-	dir            string
-	maxTotal       int64
-	used, reserved int64
-	retention      int
-	active         map[string]int
-	uploads        map[string]bool
-	now            func() time.Time
+	db              *sql.DB
+	lock            *os.File
+	closed          bool
+	mu              sync.Mutex // Coordinates publication, use, quota, cleanup and opening downloads.
+	dir             string
+	maxTotal        int64
+	used, reserved  int64
+	retention       int
+	settingsVersion string
+	active          map[string]int
+	uploads         map[string]bool
+	now             func() time.Time
 }
 
 func OpenStore(c Config) (*Store, error) {
@@ -119,7 +121,7 @@ func OpenStore(c Config) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Store{db: db, lock: lock, dir: c.DataDir, maxTotal: c.MaxTotalBytes, active: map[string]int{}, uploads: map[string]bool{}, now: func() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }}
+	s := &Store{settingsVersion: randomID(), db: db, lock: lock, dir: c.DataDir, maxTotal: c.MaxTotalBytes, active: map[string]int{}, uploads: map[string]bool{}, now: func() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }}
 	if err = db.QueryRow("SELECT retention FROM settings WHERE id=1").Scan(&s.retention); err != nil {
 		db.Close()
 		return nil, err
@@ -190,18 +192,34 @@ func (s *Store) Get(id string) (Item, error) {
 	defer s.mu.Unlock()
 	return s.getLocked(id)
 }
-func (s *Store) Settings() Settings { s.mu.Lock(); defer s.mu.Unlock(); return Settings{s.retention} }
-func (s *Store) SetRetention(n int) error {
+func (s *Store) Settings() Settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.settingsLocked()
+}
+func (s *Store) settingsLocked() Settings {
+	return Settings{Version: s.settingsVersion, RetentionDays: s.retention}
+}
+
+// The data directory has one exclusive owner. Rotate the token on startup
+// and after each write so even a change back to the same value invalidates drafts.
+var errSettingsConflict = errors.New("空间设置已由其他设备更新")
+
+func (s *Store) SetRetention(n int, version string) (Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if version != s.settingsVersion {
+		return s.settingsLocked(), errSettingsConflict
+	}
 	if n < 0 || n > 3650 {
-		return errors.New("自动清理期限必须是 0–3650 天")
+		return Settings{}, errors.New("自动清理期限必须是 0–3650 天")
 	}
 	if _, err := s.db.Exec("UPDATE settings SET retention=? WHERE id=1", n); err != nil {
-		return err
+		return Settings{}, err
 	}
 	s.retention = n
-	return nil
+	s.settingsVersion = randomID()
+	return s.settingsLocked(), nil
 }
 func (s *Store) Use(id string) (Item, error) {
 	s.mu.Lock()

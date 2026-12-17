@@ -512,7 +512,8 @@ func (s *Server) use(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		RetentionDays *int `json:"retention_days"`
+		Version       string `json:"version"`
+		RetentionDays *int   `json:"retention_days"`
 	}
 	if !s.decodeJSON(w, r, &input, 1024) {
 		return
@@ -521,11 +522,16 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "自动清理期限必须是 0–3650 天")
 		return
 	}
-	if err := s.Store.SetRetention(*input.RetentionDays); err != nil {
+	current, err := s.Store.SetRetention(*input.RetentionDays, input.Version)
+	if err != nil {
+		if err == errSettingsConflict {
+			writeJSON(w, 409, map[string]any{"error": err.Error(), "settings": current})
+			return
+		}
 		s.error(w, err)
 		return
 	}
-	writeJSON(w, 200, s.Store.Settings())
+	writeJSON(w, 200, current)
 }
 
 type idleBody struct {

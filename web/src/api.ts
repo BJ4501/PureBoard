@@ -1,9 +1,11 @@
+import type { Settings } from './types';
 export class APIError extends Error {
   constructor(
     message: string,
     public status: number,
     public retryAfter = 0,
     public blockedUntil = '',
+    public settings?: Settings,
   ) {
     super(message);
   }
@@ -57,6 +59,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       response.status,
       Number.isSafeInteger(retryAfter) && retryAfter > 0 ? retryAfter : 0,
       typeof body?.blocked_until === 'string' ? body.blocked_until : '',
+      body?.settings,
     );
   }
   if (response.status === 204) return undefined as T;

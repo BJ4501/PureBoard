@@ -27,6 +27,7 @@ export interface Listing {
 }
 
 export interface Settings {
+  version: string;
   retention_days: number;
 }
 export interface Session {

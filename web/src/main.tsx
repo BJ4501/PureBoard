@@ -1,6 +1,7 @@
 import { ThemeProvider, ThemeToggle } from './theme';
 import { UploadQueue, PastePreview, active, size } from './uploads';
 import { render } from 'preact';
+import { ConfirmDialog, DeleteDetails, SettingsDialog } from './dialogs';
 import { Expiry, Modal } from './modal';
 import { Preview, writeClipboard } from './preview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -42,6 +43,7 @@ const itemURL = (item: Item, action: string) => `/api${itemPath(item, action)}`;
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : '操作失败，请稍后重试。';
 
+type BoardDialog = { kind: 'settings' } | { kind: 'logout' } | { kind: 'delete'; item: Item };
 type ItemAction = 'pin' | 'copy' | 'download' | 'preview';
 const actionLabels: Record<ItemAction, string> = {
   pin: '正在更新保留状态',
@@ -337,16 +339,17 @@ function Workspace({
       return next;
     });
   }
+  const [dialog, setDialog] = useState<BoardDialog | null>(null);
+  function openDialog(next: BoardDialog) {
+    setDialog(next);
+  }
+  function closeDialog() {
+    setDialog(null);
+  }
+  const [pasted, setPasted] = useState<File[]>([]);
   const [preview, setPreview] = useState<Item | null>(null);
   const previewGeneration = useRef(0);
   const [manualCopy, setManualCopy] = useState(false);
-  const [deleting, setDeleting] = useState<Item | null>(null);
-  const [confirmLogout, setConfirmLogout] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [settingsInput, setSettingsInput] = useState('7');
-  const [confirmShortening, setConfirmShortening] = useState(false);
-  const [modalError, setModalError] = useState('');
-  const [modalPending, setModalPending] = useState(false);
   const [notice, setNotice] = useState('');
   const [noticeError, setNoticeError] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -359,7 +362,7 @@ function Workspace({
   const downloadTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const dragDepth = useRef(0);
   const hasUploads = uploads.some(active);
-  const [pasted, setPasted] = useState<File[]>([]);
+
   const [expanded, setExpanded] = useState(false);
   const noteBytes = useMemo(() => new TextEncoder().encode(note).length, [note]);
   useLayoutEffect(() => {
@@ -379,8 +382,7 @@ function Workspace({
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, [note, expanded]);
-  const modalOpen = pasted.length > 0 || !!preview || !!deleting || showSettings || confirmLogout;
-
+  const modalOpen = !!dialog || !!preview || pasted.length > 0;
   const notify = useCallback((message: string, isError = false) => {
     clearTimeout(toastTimer.current);
     setNotice(message);
@@ -388,13 +390,12 @@ function Workspace({
     toastTimer.current = setTimeout(() => setNotice(''), isError ? 6500 : 3500);
   }, []);
   const handleError = useCallback(
-    (error: unknown, inModal = false) => {
+    (error: unknown) => {
       if (error instanceof APIError && error.status === 401) {
         onUnauthorized(error.message);
         return;
       }
-      if (inModal) setModalError(messageOf(error));
-      else notify(messageOf(error), true);
+      notify(messageOf(error), true);
     },
     [onUnauthorized, notify],
   );
@@ -577,80 +578,22 @@ function Workspace({
     if (!signal) await new Promise((resolve) => setTimeout(resolve, 450));
   }
   async function removeItem() {
-    if (!deleting || modalPending) return;
-    setModalPending(true);
-    setModalError('');
+    if (dialog?.kind !== 'delete') return;
+    let gone = false;
     try {
-      await api<void>(itemPath(deleting), { method: 'DELETE' });
-      setDeleting(null);
-      await refreshRef.current();
-      notify('内容已删除。');
-      searchInput.current?.focus({ preventScroll: true });
-    } catch (error) {
-      handleError(error, true);
-    } finally {
-      setModalPending(false);
+      await api<void>(itemPath(dialog.item), { method: 'DELETE' });
+    } catch (e) {
+      if (!(e instanceof APIError && e.status === 404)) throw e;
+      gone = true;
     }
-  }
-  async function openSettings() {
-    if (modalPending) return;
-    setModalError('');
-    setConfirmShortening(false);
-    setModalPending(true);
-    try {
-      const current = await api<Settings>('/settings');
-      setSettings(current);
-      setSettingsInput(String(current.retention_days));
-      setShowSettings(true);
-    } catch (error) {
-      handleError(error);
-    } finally {
-      setModalPending(false);
-    }
-  }
-  const retentionValue = Number(settingsInput);
-  const retentionValid =
-    settingsInput.trim() !== '' &&
-    Number.isInteger(retentionValue) &&
-    retentionValue >= 0 &&
-    retentionValue <= 3650;
-  const shortening =
-    !!settings &&
-    retentionValue > 0 &&
-    (settings.retention_days === 0 || retentionValue < settings.retention_days);
-  async function saveSettings(event: SubmitEvent) {
-    event.preventDefault();
-    if (!retentionValid || (shortening && !confirmShortening) || modalPending) return;
-    setModalPending(true);
-    setModalError('');
-    try {
-      const result = await api<Settings>('/settings', {
-        method: 'PUT',
-        body: JSON.stringify({ retention_days: retentionValue }),
-      });
-      setSettings(result);
-      setShowSettings(false);
-      await refreshRef.current();
-      notify('保留规则已更新。');
-    } catch (error) {
-      handleError(error, true);
-    } finally {
-      setModalPending(false);
-    }
+    closeDialog();
+    notify(gone ? '这条内容已被其他设备删除或自动清理。' : '内容已删除。');
+    void refreshRef.current();
   }
   async function logout() {
-    setModalPending(true);
-    setModalError('');
-    try {
-      await api<void>('/logout', { method: 'POST' });
-      onUnauthorized('');
-    } catch (error) {
-      handleError(error, true);
-    } finally {
-      setModalPending(false);
-    }
+    await api<void>('/logout', { method: 'POST' });
+    onUnauthorized('');
   }
-
   const queueFiles = useCallback(
     (files: File[]) => {
       if (!listing.max_file_bytes) {
@@ -833,9 +776,6 @@ function Workspace({
     };
   }, [queueFiles, modalOpen]);
 
-  const usedPercent = listing.max_total_bytes
-    ? Math.min(100, (listing.used_bytes / listing.max_total_bytes) * 100)
-    : 0;
   return (
     <>
       <header class="header">
@@ -869,19 +809,15 @@ function Workspace({
             <ThemeToggle />
             <button
               class="icon-button"
-              onClick={openSettings}
+              onClick={() => openDialog({ kind: 'settings' })}
               aria-label="空间设置"
               title="空间设置"
-              aria-disabled={modalPending}
             >
               <Icon name="settings" />
             </button>
             <button
               class="icon-button"
-              onClick={() => {
-                setModalError('');
-                setConfirmLogout(true);
-              }}
+              onClick={() => openDialog({ kind: 'logout' })}
               aria-label="退出登录"
               title="退出登录"
             >
@@ -1135,10 +1071,7 @@ function Workspace({
                   imageFailed={failedImages.has(item.id)}
                   setImageFailed={setImageFailed}
                   onAction={runAction}
-                  onDelete={(item) => {
-                    setModalError('');
-                    setDeleting(item);
-                  }}
+                  onDelete={(item) => openDialog({ kind: 'delete', item })}
                 />
               ))}
             </div>
@@ -1185,94 +1118,18 @@ function Workspace({
         </section>
       </main>
 
-      {showSettings && (
-        <Modal
-          title="空间设置"
-          onClose={() => {
-            if (!modalPending) setShowSettings(false);
+      {dialog?.kind === 'settings' && (
+        <SettingsDialog
+          listing={listing}
+          onClose={closeDialog}
+          onUnauthorized={onUnauthorized}
+          onSaved={(value) => {
+            setSettings(value);
+            closeDialog();
+            notify('保留规则已更新。');
+            void refreshRef.current();
           }}
-        >
-          <form onSubmit={saveSettings}>
-            <label class="form-label" for="retention-days">
-              自动清理未使用的内容
-            </label>
-            <div class="field-row">
-              <input
-                id="retention-days"
-                type="number"
-                class="form-input"
-                min="0"
-                max="3650"
-                step="1"
-                value={settingsInput}
-                onInput={(event) => {
-                  setSettingsInput(event.currentTarget.value);
-                  setConfirmShortening(false);
-                }}
-                required
-                disabled={modalPending}
-              />
-              <span>天后清理</span>
-            </div>
-            <p class="form-help">
-              下载、复制文本或打开大图后重新计时。
-              <br />
-              设为 0 可关闭清理；永久保留的内容不受影响。
-              <br />
-              取消永久保留后，从取消时重新计时。
-            </p>
-            {shortening && (
-              <div class="retention-warning">
-                缩短期限可能使现有内容在下次清理时被删除。
-                <label class="check-label">
-                  <input
-                    type="checkbox"
-                    checked={confirmShortening}
-                    onChange={(event) => setConfirmShortening(event.currentTarget.checked)}
-                    required
-                    disabled={modalPending}
-                  />
-                  确认缩短清理期限
-                </label>
-              </div>
-            )}
-            <div class="settings-section">
-              <div class="storage-label">
-                <span>已用空间</span>
-                <span>
-                  {size(listing.used_bytes)} / {size(listing.max_total_bytes)}
-                </span>
-              </div>
-              <div
-                class="storage-bar"
-                role="meter"
-                aria-label="存储使用率"
-                aria-valuenow={Math.round(usedPercent)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div class="storage-fill" style={{ width: `${usedPercent}%` }} />
-              </div>
-            </div>
-            <div class="settings-section">
-              <span class="form-label">访问权限</span>
-              <p class="form-help">使用共享密码登录，所有登录设备都可以查看、上传和删除。</p>
-            </div>
-            {modalError && (
-              <p class="form-error" role="alert">
-                {modalError}
-              </p>
-            )}
-            <div class="modal-actions">
-              <button
-                class="button primary"
-                disabled={modalPending || !retentionValid || (shortening && !confirmShortening)}
-              >
-                {modalPending ? '保存中…' : '保存设置'}
-              </button>
-            </div>
-          </form>
-        </Modal>
+        />
       )}
       {preview && (
         <Preview
@@ -1289,60 +1146,34 @@ function Workspace({
           onImageLoaded={() => setImageFailed(preview.id, false)}
         />
       )}
-      {deleting && (
-        <Modal
+      {dialog?.kind === 'delete' && (
+        <ConfirmDialog
           title="删除这条内容？"
-          closeButton={false}
-          onClose={() => {
-            if (!modalPending) setDeleting(null);
-          }}
+          danger
+          onClose={closeDialog}
+          onUnauthorized={onUnauthorized}
+          onConfirm={removeItem}
         >
-          <p class="delete-copy">
-            「{deleting.name}」将从服务器删除，所有设备都无法再访问。此操作无法撤销。
-          </p>
-          {deleting.pinned && <p class="form-help">这条内容目前已设为永久保留。</p>}
-          {modalError && (
-            <p class="form-error" role="alert">
-              {modalError}
-            </p>
-          )}
-          <div class="modal-actions">
-            <button class="button" onClick={() => setDeleting(null)} disabled={modalPending}>
-              取消
-            </button>
-            <button class="button danger" onClick={removeItem} disabled={modalPending}>
-              {modalPending ? '删除中…' : '删除'}
-            </button>
-          </div>
-        </Modal>
+          <DeleteDetails item={dialog.item} src={itemURL(dialog.item, 'preview')} />
+        </ConfirmDialog>
       )}
-      {confirmLogout && (
-        <Modal
+      {dialog?.kind === 'logout' && (
+        <ConfirmDialog
           title="退出登录？"
-          closeButton={false}
-          onClose={() => {
-            if (!modalPending) setConfirmLogout(false);
-          }}
+          onClose={closeDialog}
+          onUnauthorized={onUnauthorized}
+          onConfirm={logout}
         >
-          <p class="delete-copy">
-            退出后需要重新输入共享密码。
-            {hasUploads ? '未完成的上传可能中断，已发送的文件仍可能保存。' : ''}
-            {note.trim() ? '尚未添加的文本不会保存。' : ''}
-          </p>
-          {modalError && (
-            <p class="form-error" role="alert">
-              {modalError}
-            </p>
-          )}
-          <div class="modal-actions">
-            <button class="button" onClick={() => setConfirmLogout(false)} disabled={modalPending}>
-              取消
-            </button>
-            <button class="button primary" onClick={logout} disabled={modalPending}>
-              {modalPending ? '退出中…' : '退出登录'}
-            </button>
+          <div>
+            <p class="delete-copy">再次访问时需要输入共享密码。</p>
+            {(hasUploads || note.trim()) && (
+              <ul class="retention-warning logout-warning">
+                {note.trim() && <li>尚未添加的文本草稿将丢失。</li>}
+                {hasUploads && <li>未完成的上传可能中断，已发送的文件仍可能保存。</li>}
+              </ul>
+            )}
           </div>
-        </Modal>
+        </ConfirmDialog>
       )}
       <div
         class={`toast ${notice ? 'show' : ''} ${noticeError ? 'toast-error' : ''}`}

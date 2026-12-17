@@ -390,7 +390,19 @@ func TestSettingsPersistenceRecoveryAndSessionRevocation(t *testing.T) {
 	cookie, csrf := login(t, s)
 	item := decodedItem(t, uploadRequest(t, s, cookie, csrf, "data.txt", []byte("persist")))
 	decodedItem(t, request(s, "POST", "/api/texts", `{"text":"persisted note","pinned":true}`, cookie, csrf))
-	w := request(s, "PUT", "/api/settings", `{"retention_days":0}`, cookie, csrf)
+	get := request(s, "GET", "/api/settings", "", cookie, csrf)
+	var initial Settings
+	if err := json.Unmarshal(get.Body.Bytes(), &initial); err != nil || initial.Version == "" {
+		t.Fatal("missing settings version")
+	}
+	w := request(s, "PUT", "/api/settings", fmt.Sprintf(`{"retention_days":0,"version":%q}`, initial.Version), cookie, csrf)
+	for _, version := range []string{"", initial.Version} {
+		conflict := request(s, "PUT", "/api/settings", fmt.Sprintf(`{"retention_days":3,"version":%q}`, version), cookie, csrf)
+		var resp struct{ Settings Settings }
+		if conflict.Code != 409 || json.Unmarshal(conflict.Body.Bytes(), &resp) != nil || resp.Settings != s.Store.Settings() || resp.Settings.Version == initial.Version || resp.Settings.RetentionDays != 0 {
+			t.Fatalf("unexpected settings conflict: %s", conflict.Body.String())
+		}
+	}
 	if w.Code != 200 {
 		t.Fatal(w.Code)
 	}

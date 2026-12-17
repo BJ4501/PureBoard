@@ -135,7 +135,9 @@ class Harness:
         self.check(not (self.root / "data" / "files" / expired_file["id"]).exists(), "actual scheduler removes idle file bytes")
         self.check(self.request("GET", f'/api/items/{keep["id"]}')[0] == 200, "scheduler preserves permanently kept content")
 
-        self.request("PUT", "/api/settings", {"retention_days": 0})
+        version = self.request("GET", "/api/settings")[1]["version"]
+        status, _ = self.request("PUT", "/api/settings", {"retention_days": 0, "version": version})
+        self.check(status == 200, "save retention of 0 days")
         disabled = self.create_text("LIFECYCLE cleanup disabled")
         self.age(disabled["id"])
         time.sleep(2.2)
@@ -150,7 +152,9 @@ class Harness:
         self.check(self.request("GET", "/api/settings")[1]["retention_days"] == 0, "retention settings survive restart")
         self.check(self.request("GET", f'/api/items/{keep["id"]}')[1]["pinned"], "text and permanent flag survive restart")
         self.check(self.request("GET", f'/api/items/{file["id"]}/download')[1] == data, "attachment survives restart byte-for-byte")
-        self.request("PUT", "/api/settings", {"retention_days": 7})
+        version = self.request("GET", "/api/settings")[1]["version"]
+        status, _ = self.request("PUT", "/api/settings", {"retention_days": 7, "version": version})
+        self.check(status == 200, "save retention of 7 days")
         status, unpinned = self.request("PATCH", f'/api/items/{keep["id"]}', {"pinned": False})
         self.check(status == 200 and unpinned["expires_at"] is not None, "unpin restarts retention after settings restore")
         time.sleep(1.2)
