@@ -85,6 +85,19 @@ docker compose ps
 
 配置和内容保存在 `pureboard-data` 命名卷中，重建容器不会删除内容。`docker compose down -v` 会删除数据卷，请勿将它用于日常更新。
 
+### 使用 GHCR 预构建镜像
+
+预构建镜像支持 `linux/amd64`。按上面的步骤准备 `.env` 后，用 Docker Compose **2.24.4 或更新版本**拉取并启动：
+
+```sh
+docker compose -f compose.yaml -f compose.ghcr.yaml pull
+docker compose -f compose.yaml -f compose.ghcr.yaml up -d
+```
+
+默认使用 `ghcr.io/bj4501/pureboard:0.1.0`。更新或回滚时，在 `.env` 中设置 `PUREBOARD_IMAGE_TAG` 为目标版本，再运行上面的两条命令。也可选用跟随正式版本的 `latest`。私有镜像需先用有包访问权限的 GitHub 账号和带 `read:packages` 权限的经典个人访问令牌登录 `ghcr.io`。
+
+同时使用附带的 Caddy 时，将 `-f compose.https.yaml` 加在两条命令的 `-f compose.ghcr.yaml` 之后，并按下文配置域名。
+
 ## 使用说明
 
 1. **登录空间**：在两台设备上打开同一个网址，输入共享密码。
@@ -230,7 +243,7 @@ docker compose -f compose.yaml -f compose.https.yaml up -d --build
 
 SQLite 应位于服务器本地磁盘。不要把运行中的数据库放在 NFS/SMB 共享目录，也不要让多个应用实例操作同一数据目录。
 
-备份时短暂停止应用，保存整个 `/data`，包括数据库、WAL/SHM 文件和上传文件。Linux/macOS 可在项目根目录使用以下命令；Caddy 部署请为每条 Compose 命令补上两个 `-f` 参数。
+备份时短暂停止应用，保存整个 `/data`，包括数据库、WAL/SHM 文件和上传文件。Linux/macOS 可在项目根目录使用以下命令。使用 GHCR 或 Caddy 的部署，请为每条 Compose 命令补上启动时使用的 `-f` 参数。
 
 ```sh
 mkdir -p backups

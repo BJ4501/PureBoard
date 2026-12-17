@@ -1,0 +1,4 @@
+services:
+  pureboard:
+    image: ghcr.io/bj4501/pureboard:${PUREBOARD_IMAGE_TAG:-0.1.0}
+    build: !reset null
