@@ -23,7 +23,7 @@
 
 ---
 
-PureBoard 是一个自托管的文件中转站。在一台电脑上传文本、图片或文件，再用另一台设备打开同一个网址即可取用。所有设备使用同一个共享密码，内容保存在你的服务器上。
+PureBoard 是一个开源、自托管的文件中转站。在一台电脑上传文本、图片或文件，再用另一台设备打开同一个网址即可取用。所有设备使用同一个共享密码，内容保存在你的服务器上。
 
 ## 界面预览
 
@@ -55,48 +55,56 @@ PureBoard 是一个自托管的文件中转站。在一台电脑上传文本、�
 
 ## Docker Compose 部署
 
-服务器需安装 Git、Docker 和 **Docker Compose 2.24.4 或更新版本**。预构建镜像适用于 `linux/amd64`。ARM64 等平台可在目标主机上使用源码构建。
+在安装 Docker 和 Docker Compose v2 的服务器上即可使用。GHCR 镜像公开提供，支持匿名拉取，预构建镜像适用于 `linux/amd64`。ARM64 等平台可在目标主机上[从源码构建](#从源码构建)。
 
-### 1. 准备配置
+### 快速部署
 
-使用有仓库访问权限的 GitHub 账号克隆项目。
+新建一个目录，将以下内容保存为 `compose.yaml`。
 
-```sh
-git clone https://github.com/BJ4501/PureBoard.git
-cd PureBoard
-cp .env.example .env
-chmod 600 .env
+```yaml
+services:
+  pureboard:
+    image: ghcr.io/bj4501/pureboard:0.1.0
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PUREBOARD_PASSWORD: "CHANGE_ME"
+    volumes:
+      - pureboard-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 35s
+
+volumes:
+  pureboard-data:
 ```
 
-打开 `.env`，填写 `PUREBOARD_PASSWORD`。密码要求 **12～72 个 UTF-8 字节**，填写时建议保留单引号。需要更改宿主机端口时，修改 `PUREBOARD_PORT`。
+将 `CHANGE_ME` 替换为自己的共享密码（**12～72 个 UTF-8 字节**）。如果密码包含 `$`，在 Compose 文件中用 `$$` 表示。需要更改访问端口时，修改 `8080:8080` 左侧的端口号。
 
-### 2. 拉取镜像并启动
-
-GHCR 镜像为私有包。将下方的 `YOUR_GITHUB_USERNAME` 换成有包访问权限的 GitHub 用户名，在密码提示中输入带 `read:packages` 权限的经典个人访问令牌。[GitHub 容器镜像登录说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic)
+在该目录执行以下命令。
 
 ```sh
-docker login ghcr.io --username YOUR_GITHUB_USERNAME
-docker compose -f compose.yaml -f compose.ghcr.yaml pull
-docker compose -f compose.yaml -f compose.ghcr.yaml up -d --wait
-docker compose -f compose.yaml -f compose.ghcr.yaml ps
-```
-
-默认拉取 `ghcr.io/bj4501/pureboard:0.1.0`。看到应用状态为 `healthy` 后，在同一局域网的设备上打开 **`http://服务器IP:8080`**，输入共享密码即可使用。公网使用见[公网访问](#公网访问)。
-
-启动失败时，查看应用日志。
-
-```sh
-docker compose -f compose.yaml -f compose.ghcr.yaml logs --tail=100 pureboard
-```
-
-### 从源码构建
-
-完成同样的 `.env` 配置后，直接用默认 Compose 文件在目标主机构建。
-
-```sh
-docker compose up -d --build --wait
+chmod 600 compose.yaml
+docker compose pull
+docker compose up -d --wait
 docker compose ps
 ```
+
+容器状态为 `healthy` 后，在同一局域网的设备上打开 **`http://服务器IP:8080`**，输入共享密码即可使用。公网使用见[公网访问](#公网访问)。
+
+启动失败时可以查看日志。
+
+```sh
+docker compose logs --tail=100 pureboard
+```
+
+默认配置如下。
 
 | 默认设置       | 值       |
 | -------------- | -------- |
@@ -106,7 +114,36 @@ docker compose ps
 | 闲置清理期限   | `7 天`   |
 | 登录有效期     | `7 天`   |
 
-两种方式都使用 `pureboard-data` 命名卷。在同一 Compose 项目下切换镜像或重建容器时，仍会使用原有数据。`docker compose down -v` 会删除数据卷。
+文件、文本与空间设置都保存在 `pureboard-data` 命名卷中。在同一 Compose 项目下重建容器会继续使用该数据卷。`docker compose down -v` 会删除数据卷。
+
+### 使用仓库中的完整 Compose 配置
+
+需要通过 `.env` 管理参数，或使用附带的 Caddy 配置时，下载项目提供的完整模板。此方式需要 Git 和 Docker Compose **2.24.4 或更新版本**。
+
+```sh
+git clone https://github.com/BJ4501/PureBoard.git
+cd PureBoard
+cp .env.example .env
+chmod 600 .env
+```
+
+打开 `.env`，填写 `PUREBOARD_PASSWORD`，按需调整其他参数。然后启动预构建镜像。
+
+```sh
+docker compose -f compose.yaml -f compose.ghcr.yaml pull
+docker compose -f compose.yaml -f compose.ghcr.yaml up -d --wait
+```
+
+从快速部署迁移时请继续使用原有 Compose 项目名和数据卷，或先备份并恢复数据。
+
+### 从源码构建
+
+准备好上述仓库及 `.env` 后，使用默认 Compose 文件在目标主机构建。
+
+```sh
+docker compose up -d --build --wait
+docker compose ps
+```
 
 ## 使用说明
 
@@ -136,7 +173,7 @@ PureBoard 用于临时中转，需要长期保存的内容请另外备份。
 
 ### 使用附带的 Caddy
 
-将域名解析到服务器，并确保公网能访问 TCP `80` 和 `443`。在 `.env` 中设置域名。
+先按[完整 Compose 配置](#使用仓库中的完整-compose-配置)准备仓库文件。将域名解析到服务器，并确保公网能访问 TCP `80` 和 `443`。在 `.env` 中设置域名。
 
 ```dotenv
 PUREBOARD_DOMAIN=board.example.com
@@ -161,13 +198,15 @@ docker compose -f compose.yaml -f compose.https.yaml up -d --build --wait
 
 ### 使用已有反向代理
 
-将 Nginx、Caddy 等代理的上游指向应用的 `8080` 端口，并在 `.env` 中设置：
+将 Nginx、Caddy 等宿主机代理的上游指向应用的 `8080` 端口。使用仓库中的完整配置时，在 `.env` 中设置以下参数。
 
 ```dotenv
 PUREBOARD_BIND_ADDRESS=127.0.0.1
 PUREBOARD_SECURE_COOKIE=true
 PUREBOARD_PUBLIC_URL=https://board.example.com
 ```
+
+使用快速部署的单文件配置时，将 `ports` 改为 `"127.0.0.1:8080:8080"`，在 `environment` 中添加 `PUREBOARD_SECURE_COOKIE: "true"` 和 `PUREBOARD_PUBLIC_URL: "https://board.example.com"`。
 
 还需设置 **`PUREBOARD_TRUSTED_PROXIES`**，填写应用实际看到的受控代理 IP 或 CIDR，多个值用逗号分隔。代理应正确设置 `X-Forwarded-For` 并保留原始 Host；请求体上限和上传超时应满足大文件传输，1 GiB 文件还需预留 multipart 开销。
 
@@ -177,7 +216,7 @@ PUREBOARD_PUBLIC_URL=https://board.example.com
 
 ## 配置参考
 
-Compose 部署通过项目根目录的 `.env` 配置，完整示例见 [.env.example](.env.example)。
+使用快速部署时，在 `compose.yaml` 的 `environment` 中添加需要调整的应用环境变量，端口和镜像标签则在 `ports`、`image` 中修改。下表为仓库完整 Compose 配置支持的变量，完整示例见 [.env.example](.env.example)。
 
 | 环境变量                     | 默认值        | 说明                                            |
 | ---------------------------- | ------------- | ----------------------------------------------- |
@@ -210,7 +249,7 @@ Compose 部署通过项目根目录的 `.env` 配置，完整示例见 [.env.exa
 
 应用以 UID/GID `65532:65532` 运行，容器根文件系统只读。将命名卷改为宿主机目录时，请确保该目录允许此用户读写。
 
-修改 `.env` 中的密码后，重新运行对应部署方式的 `docker compose … up -d` 命令，让 Compose 用新配置重建容器。应用重启后需要重新登录，内容和封禁记录会保留。
+修改 Compose 文件或 `.env` 中的密码后，重新运行对应部署方式的 `docker compose … up -d` 命令，让 Compose 用新配置重建容器。应用重启后需要重新登录，内容和封禁记录会保留。
 
 </details>
 
@@ -246,14 +285,21 @@ Compose 部署通过项目根目录的 `.env` 配置，完整示例见 [.env.exa
 
 ### 更新或回滚 GHCR 镜像
 
-从 [Releases](https://github.com/BJ4501/PureBoard/releases) 选定版本，在 `.env` 中设置 `PUREBOARD_IMAGE_TAG`，例如 `PUREBOARD_IMAGE_TAG=0.1.0`。镜像标签使用 `0.1.0` 这种格式。将标签改回之前的版本即可回滚镜像。切换版本前先备份数据。
+从 [Releases](https://github.com/BJ4501/PureBoard/releases) 选定版本，切换版本前先备份数据。快速部署时修改 `compose.yaml` 中 `image` 的标签（例如 `ghcr.io/bj4501/pureboard:0.1.0`），然后运行以下命令。
+
+```sh
+docker compose pull
+docker compose up -d --wait
+```
+
+使用仓库的完整 Compose 配置时，在 `.env` 中设置 `PUREBOARD_IMAGE_TAG`（例如 `PUREBOARD_IMAGE_TAG=0.1.0`），再运行以下命令。
 
 ```sh
 docker compose -f compose.yaml -f compose.ghcr.yaml pull
 docker compose -f compose.yaml -f compose.ghcr.yaml up -d --wait
 ```
 
-使用附带 Caddy 时，两条命令都在 `compose.ghcr.yaml` 之后追加 `-f compose.https.yaml`。日常更新可固定版本，也可用 `latest` 跟随正式发布。
+使用附带 Caddy 时，两条命令都在 `compose.ghcr.yaml` 之后追加 `-f compose.https.yaml`。日常更新可固定版本，也可用 `latest` 跟随正式发布。回滚镜像时指定之前的版本标签，并在需要时恢复对应版本的数据备份。
 
 ### 更新源码构建
 
@@ -268,7 +314,7 @@ docker compose up -d --build --wait
 
 SQLite 应位于服务器本地磁盘。不要把运行中的数据库放在 NFS/SMB 共享目录，也不要让多个应用实例操作同一数据目录。
 
-备份时短暂停止应用，保存整个 `/data`，包括数据库、WAL/SHM 文件和上传文件。Linux/macOS 可在项目根目录使用以下命令。使用 GHCR 或 Caddy 的部署，请为每条 Compose 命令补上启动时使用的 `-f` 参数。
+备份时短暂停止应用，保存整个 `/data`，包括数据库、WAL/SHM 文件和上传文件。Linux/macOS 可在 Compose 文件所在目录使用以下命令。使用仓库完整配置并组合多个 Compose 文件时，每条命令需带上启动时使用的 `-f` 参数。
 
 ```sh
 mkdir -p backups
