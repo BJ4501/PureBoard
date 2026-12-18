@@ -1,5 +1,6 @@
 services:
   pureboard:
+    container_name: pureboard
     image: pureboard:local
     build: .
     restart: unless-stopped

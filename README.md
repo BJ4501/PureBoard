@@ -64,6 +64,7 @@ PureBoard 是一个开源、自托管的文件中转站。在一台电脑上传�
 ```yaml
 services:
   pureboard:
+    container_name: pureboard
     image: ghcr.io/bj4501/pureboard:0.1.0
     restart: unless-stopped
     ports:
@@ -96,7 +97,7 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-容器状态为 `healthy` 后，在同一局域网的设备上打开 **`http://服务器IP:8080`**，输入共享密码即可使用。公网使用见[公网访问](#公网访问)。
+默认容器名为 `pureboard`。容器状态为 `healthy` 后，在同一局域网的设备上打开 **`http://服务器IP:8080`**，输入共享密码即可使用。公网使用见[公网访问](#公网访问)。
 
 启动失败时可以查看日志。
 
@@ -115,6 +116,32 @@ docker compose logs --tail=100 pureboard
 | 登录有效期     | `7 天`   |
 
 文件、文本与空间设置都保存在 `pureboard-data` 命名卷中。在同一 Compose 项目下重建容器会继续使用该数据卷。`docker compose down -v` 会删除数据卷。
+
+### NAS 数据目录权限
+
+在飞牛 fnOS 等 NAS 上，如果将宿主机目录（例如 `./data:/data`）挂载到容器，启动时可能出现以下报错。
+
+```text
+PureBoard stopped error="mkdir /data/files: permission denied"
+```
+
+PureBoard 默认以非 root 用户 `65532:65532`（UID:GID）运行，挂载目录必须允许该用户读写。新建的默认命名卷会继承镜像内 `/data` 的属主和权限。
+
+如果需要直接挂载 NAS 上的文件夹，可在 Compose 文件所在目录执行以下命令，将 PureBoard 专用的数据目录的属主设为 `65532:65532` 后重新启动。
+
+```sh
+docker compose stop pureboard
+sudo mkdir -p ./data
+sudo chown -R 65532:65532 ./data
+sudo chmod 700 ./data
+docker compose up -d --wait
+```
+
+将 `./data` 替换为实际挂载到 `/data` 的宿主机路径。已有数据时应保留原挂载目录，并在修改权限前停止容器。
+
+如需保留 NAS 文件夹现有属主，可在 Compose 的 `pureboard` 服务下配置 `user: "1000:1000"`，将数字替换为实际拥有该目录读写权限的非 root UID/GID。确保目录及已有数据文件都可被指定用户读写。
+
+使用仓库完整配置的部署，在上述 Compose 命令中保留原有的 `-f` 参数。
 
 ### 使用仓库中的完整 Compose 配置
 
